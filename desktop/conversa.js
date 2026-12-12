@@ -101,12 +101,31 @@ const LER_CONVERSAS = `(() => {
             linhas.push(el);
         }
         for (const linha of linhas) {
-            const textos = (linha.innerText ?? "").split("\\n").map(limpar).filter(Boolean);
-            if (textos.length < 2 || !textos.some((t) => HORA.test(t))) continue;
+            // O WhatsApp abre cada linha com um texto escondido para leitor de tela ("5 mensagens não lidas"): ele
+            // vem no innerText, mas não é o nome da conversa. Fica de fora, e o número dele vale como contador.
+            const escondidos = new Set();
+            for (const el of linha.querySelectorAll("*")) {
+                const r = el.getBoundingClientRect();
+                const texto = limpar(el.textContent);
+                if ((r.width <= 1 || r.height <= 1) && texto) escondidos.add(texto);
+            }
+            let naoLidasNoTexto = 0;
+            const textos = (linha.innerText ?? "").split("\\n").map(limpar).filter((t) => {
+                if (!t || escondidos.has(t)) return false;
+                const achado = NAO_LIDAS.exec(t);
+                if (achado && achado[0].length >= t.length - 2) {
+                    naoLidasNoTexto = Number(achado[1]);
+                    return false;
+                }
+                return !/^(não lida|unread)$/i.test(t);
+            });
+            if (!textos.some((t) => HORA.test(t))) continue;
+            const partes = textos.filter((t) => !HORA.test(t) && !/^\\d{1,4}\\+?$/.test(t));
+            if (!partes.length) continue;
             // O nome: o atributo title guarda o nome inteiro, com emoji; no texto, o emoji vira imagem.
             const titulos = [...linha.querySelectorAll("[title]")].map((e) => limpar(e.getAttribute("title")));
-            const nome = titulos.find((t) => t && t.startsWith(textos[0])) ?? textos[0];
-            let naoLidas = 0;
+            const nome = titulos.find((t) => t && t.startsWith(partes[0])) ?? partes[0];
+            let naoLidas = naoLidasNoTexto;
             for (const el of linha.querySelectorAll("*")) {
                 const rotulo = limpar(el.getAttribute("aria-label"));
                 const achado = NAO_LIDAS.exec(rotulo);
@@ -123,7 +142,7 @@ const LER_CONVERSAS = `(() => {
                 }
                 if (comFundo) { naoLidas = parseInt(limpar(el.textContent), 10); break; }
             }
-            const previa = textos.slice(1).find((t) => !HORA.test(t) && !/^\\d{1,4}\\+?$/.test(t) && t !== nome) ?? "";
+            const previa = partes.slice(1).find((t) => t !== nome) ?? "";
             conversas.push({ nome, previa, naoLidas });
             if (conversas.length >= 80) break;
         }

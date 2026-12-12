@@ -75,6 +75,8 @@ function lerMensagens() {
         mensagens = Array.isArray(lido.mensagens)
             ? lido.mensagens
                   .filter((m) => m && TIPOS[m.tipo])
+                  // A 0.12.0 lia o texto escondido do WhatsApp ("5 mensagens não lidas") como nome da conversa.
+                  .filter((m) => !/^\d+\s+mensage(m|ns)\s+não\s+lidas?$/i.test(m.titulo ?? ""))
                   .map((m) => ({ ...m, lida: typeof m.lida === "boolean" ? m.lida : m.quando <= vistasAte }))
             : [];
     } catch {
