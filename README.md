@@ -34,7 +34,7 @@ cada notificação das páginas do Chat e libera as notificações para elas. Os
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.
 
-- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.11.0.exe`. O Windows
+- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.12.0.exe`. O Windows
   pode avisar que o editor é desconhecido, porque o instalador não tem assinatura digital.
 - **Todas as mensagens (☰):** uma caixa de entrada única. Cada mensagem nova aparece com o selo e a cor
   do serviço de onde veio (WA, TG, IG, FB, GC), e dá para filtrar por serviço. Clicar numa mensagem abre a aba do
@@ -45,10 +45,19 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
   clicada; o número no botão ☰ conta as não lidas, e **Marcar todas como lidas** tira o negrito de todas.
   Mensagens seguidas da mesma conversa (como os "2 vídeos", "3 vídeos"... do WhatsApp) viram uma linha só, com
   a mais recente, a quantidade e as anteriores na dica; clicar abre a conversa e marca o grupo inteiro como lido.
-  A caixa é montada a partir das notificações dos serviços, então:
-  - só entra o que chega com o programa aberto, sem o histórico antigo;
-  - a conversa que está aberta na tela não gera notificação, então não entra;
+  A caixa é montada a partir das notificações dos serviços e, a cada 20 segundos, conferida com a lista de
+  conversas de cada aba (mesmo escondida):
+  - conversa com não lidas que não está em Todas entra, com a prévia da lista: é o que chegou com o programa
+    fechado, ou sem notificação. Entra uma linha por conversa, não cada mensagem, e sem o histórico antigo;
+  - conversa que o serviço mostra como lida (lida no celular ou na própria aba) deixa de ficar em negrito;
+  - quando o contador do título do serviço cai a zero, todas daquela conta ficam lidas;
+  - a lista é lida pela aparência (nome, hora, prévia e contador de cada linha), então depende do serviço:
+    Discord e Slack, que não mostram hora na lista, ficam só com as notificações. **Leitura das listas…**, no
+    menu do ícone da bandeja, mostra quantas conversas o programa consegue ler em cada serviço;
   - com a prévia do texto desligada no serviço, aparece só o aviso genérico.
+
+  Para não perder o que chega com o computador ligado, marque **Iniciar com o Windows** no menu do ícone da
+  bandeja: o programa abre escondido na bandeja ao entrar no Windows.
 
   A cópia das últimas 500 mensagens fica em `%APPDATA%\AppMensagens\mensagens.json`. O botão **Limpar**
   apaga essa cópia, e sair de uma conta ou remover a aba apaga as mensagens daquela conta.

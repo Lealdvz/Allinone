@@ -196,6 +196,11 @@ class Encaixe {
         this.vigiarTitulo();
     }
 
+    /** Lê a lista de conversas da página do serviço; null se o navegador não está aberto. */
+    lerConversas() {
+        return this.processo && this.canal ? this.canal.lerConversas() : null;
+    }
+
     /**
      * Abre a conversa de uma mensagem de "Todas": clica no nome do contato na lista de conversas; sem achar,
      * repete o clique na notificação original, que só existe enquanto a página não recarregou.

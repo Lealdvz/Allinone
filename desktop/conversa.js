@@ -62,6 +62,76 @@ const ACHAR_CONVERSA = `(async (nome) => {
     return false;
 })`;
 
+// Lê a lista de conversas da página: nome, prévia e quantas não lidas cada conversa mostra. Serve para trazer a
+// Todas o que chegou com o programa fechado e para saber o que já foi lido (no celular ou na própria aba).
+// Inclui os iframes da mesma origem: o Google Chat monta a lista dentro de um. Devolve null se a página ainda não
+// tem tamanho; { conversas: [] } se não achou nenhuma linha de conversa.
+const LER_CONVERSAS = `(() => {
+    if (!innerWidth || !innerHeight) return null;
+    const limpar = (texto) => (texto ?? "").replace(/\\s+/g, " ").trim();
+    // Uma linha de conversa sempre mostra quando foi a última mensagem.
+    const HORA = /^(\\d{1,2}:\\d{2}( ?[ap]\\.? ?m\\.?)?|ontem|anteontem|yesterday|hoje|today|agora|now|(segunda|terça|quarta|quinta|sexta)(-feira)?|sábado|domingo|(seg|ter|qua|qui|sex|sáb|dom)\\.?|(mon|tue|wed|thu|fri|sat|sun)\\w*|\\d{1,2}\\/\\d{1,2}(\\/\\d{2,4})?|\\d{1,2} de \\p{L}+|\\d+ ?(min|h|d|sem|m|w|a|y)\\.?)$/iu;
+    const NAO_LIDAS = /(\\d+)\\s*(mensage(m|ns)\\s+não\\s+lidas?|não\\s+lidas?|unread)/i;
+    const documentos = [{ doc: document, dx: 0 }];
+    for (const quadro of document.querySelectorAll("iframe")) {
+        try {
+            if (quadro.contentDocument?.body) documentos.push({ doc: quadro.contentDocument, dx: quadro.getBoundingClientRect().left });
+        } catch {
+            // Iframe de outra origem: não dá para ler.
+        }
+    }
+    const conversas = [];
+    for (const { doc, dx } of documentos) {
+        const metade = innerWidth * 0.5;
+        // A lista: a área rolável mais à esquerda. Sem ela, a metade esquerda da página.
+        let lista = null;
+        for (const el of doc.querySelectorAll("div, ul, nav, section")) {
+            if (el.scrollHeight <= el.clientHeight + 40 || el.clientHeight < 150) continue;
+            if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
+            const r = el.getBoundingClientRect();
+            if (r.left + dx > metade || r.width > innerWidth * 0.75) continue;
+            if (!lista || r.left < lista.getBoundingClientRect().left - 20) lista = el;
+        }
+        const area = lista ? lista.getBoundingClientRect() : { left: 0, width: metade - dx };
+        const linhas = [];
+        for (const el of (lista ?? doc.body).querySelectorAll("*")) {
+            const r = el.getBoundingClientRect();
+            if (r.height < 40 || r.height > 120 || r.width < area.width * 0.7 || r.left + dx > metade) continue;
+            if (linhas.some((linha) => linha.contains(el))) continue;
+            linhas.push(el);
+        }
+        for (const linha of linhas) {
+            const textos = (linha.innerText ?? "").split("\\n").map(limpar).filter(Boolean);
+            if (textos.length < 2 || !textos.some((t) => HORA.test(t))) continue;
+            // O nome: o atributo title guarda o nome inteiro, com emoji; no texto, o emoji vira imagem.
+            const titulos = [...linha.querySelectorAll("[title]")].map((e) => limpar(e.getAttribute("title")));
+            const nome = titulos.find((t) => t && t.startsWith(textos[0])) ?? textos[0];
+            let naoLidas = 0;
+            for (const el of linha.querySelectorAll("*")) {
+                const rotulo = limpar(el.getAttribute("aria-label"));
+                const achado = NAO_LIDAS.exec(rotulo);
+                if (achado) { naoLidas = Number(achado[1]); break; }
+                if (/^(não lida|unread)$/i.test(rotulo)) { naoLidas = 1; break; }
+                // O contador: só número, pequeno e com fundo colorido (nele ou em quem o envolve de perto).
+                if (el.children.length || !/^\\d{1,4}\\+?$/.test(limpar(el.textContent))) continue;
+                const r = el.getBoundingClientRect();
+                if (!r.width || r.width > 44 || r.height > 30) continue;
+                let comFundo = false;
+                for (let a = el, i = 0; a && a !== linha && i < 3; a = a.parentElement, i++) {
+                    const fundo = getComputedStyle(a).backgroundColor;
+                    if (a.getBoundingClientRect().width <= 60 && fundo && fundo !== "transparent" && !/rgba\\(.*, 0\\)$/.test(fundo)) comFundo = true;
+                }
+                if (comFundo) { naoLidas = parseInt(limpar(el.textContent), 10); break; }
+            }
+            const previa = textos.slice(1).find((t) => !HORA.test(t) && !/^\\d{1,4}\\+?$/.test(t) && t !== nome) ?? "";
+            conversas.push({ nome, previa, naoLidas });
+            if (conversas.length >= 80) break;
+        }
+        if (conversas.length) break;
+    }
+    return { conversas };
+})()`;
+
 const pausa = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
 
 /**
@@ -78,4 +148,4 @@ async function acharComEspera(procurar, tentativas = 10) {
     return null;
 }
 
-module.exports = { ACHAR_CONVERSA, acharComEspera };
+module.exports = { ACHAR_CONVERSA, LER_CONVERSAS, acharComEspera };

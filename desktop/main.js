@@ -2,7 +2,7 @@ const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, Tray, dialog, ipc
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { ACHAR_CONVERSA, acharComEspera } = require("./conversa");
+const { ACHAR_CONVERSA, LER_CONVERSAS, acharComEspera } = require("./conversa");
 const { Encaixe } = require("./encaixe");
 const { TIPOS, naoLidasDoTitulo } = require("./servicos");
 
@@ -11,6 +11,7 @@ const ICONE = path.join(__dirname, "icone.png");
 /** Aba da caixa de entrada única, com as mensagens de todos os serviços. */
 const TODAS = "todas";
 const MAXIMO_MENSAGENS = 500;
+const ARGUMENTO_OCULTO = "--oculto";
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -112,6 +113,105 @@ function receberNotificacao(aba, dados) {
     if (mensagens.length > MAXIMO_MENSAGENS) mensagens = mensagens.slice(-MAXIMO_MENSAGENS);
     salvarMensagens();
     enviarEstado();
+}
+
+// ---------- leitura das listas de conversas ----------
+
+// Mensagem recém-chegada fica fora da sincronização por um tempo: a lista do serviço pode ainda não mostrar ela.
+const CARENCIA = 15_000;
+const INTERVALO_LEITURA = 20_000;
+const normalizar = (texto) =>
+    (texto ?? "").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const mesmoTexto = (a, b) => {
+    const x = normalizar(a);
+    const y = normalizar(b);
+    return x === y || (x.length >= 4 && y.length >= 4 && (x.includes(y) || y.includes(x)));
+};
+
+/** O serviço zerou o contador do título: tudo daquela conta foi lido, no celular ou na própria aba. */
+function atualizarNaoLidas(aba, naoLidas) {
+    const antes = aba.naoLidas;
+    aba.naoLidas = naoLidas;
+    if (antes > 0 && naoLidas === 0) {
+        const limite = Date.now() - CARENCIA;
+        for (const m of mensagens) if (m.conta === aba.conta.id && !m.lida && m.quando < limite) m.lida = true;
+        salvarMensagens();
+    }
+    enviarEstado();
+}
+
+/**
+ * Confere Todas com a lista de conversas do serviço: conversa sem não lidas marca as mensagens dela como lidas;
+ * conversa com não lidas que não está em Todas (chegou com o programa fechado, ou sem notificação) entra.
+ */
+function sincronizarComLista(aba, leitura) {
+    if (!leitura || !Array.isArray(leitura.conversas)) return;
+    const conversas = leitura.conversas.slice(0, 80).map((c) => ({
+        nome: textoLimitado(c?.nome, 200),
+        previa: textoLimitado(c?.previa, 2000),
+        naoLidas: Math.max(0, Math.min(9999, Number.parseInt(c?.naoLidas, 10) || 0)),
+    }));
+    aba.leitura = { quando: Date.now(), conversas: conversas.length, comNaoLidas: conversas.filter((c) => c.naoLidas).length };
+    const limite = Date.now() - CARENCIA;
+    let mudou = false;
+    for (const { nome, previa, naoLidas } of conversas) {
+        if (!nome) continue;
+        const daConversa = mensagens.filter((m) => m.conta === aba.conta.id && normalizar(m.titulo) === normalizar(nome));
+        if (!naoLidas) {
+            for (const m of daConversa) {
+                if (!m.lida && m.quando < limite) {
+                    m.lida = true;
+                    mudou = true;
+                }
+            }
+            continue;
+        }
+        // Já está em Todas: como não lida, ou com a mesma mensagem (que a pessoa marcou como lida aqui).
+        if (daConversa.some((m) => !m.lida || mesmoTexto(m.corpo, previa))) continue;
+        mensagens.push({
+            id: randomUUID(),
+            conta: aba.conta.id,
+            tipo: aba.conta.tipo,
+            nomeConta: aba.conta.nome,
+            ref: "",
+            titulo: nome,
+            corpo: previa || (naoLidas === 1 ? "1 mensagem não lida" : `${naoLidas} mensagens não lidas`),
+            icone: "",
+            quando: Date.now(),
+            lida: false,
+        });
+        mudou = true;
+    }
+    if (!mudou) return;
+    if (mensagens.length > MAXIMO_MENSAGENS) mensagens = mensagens.slice(-MAXIMO_MENSAGENS);
+    salvarMensagens();
+    enviarEstado();
+}
+
+function lerListas() {
+    for (const aba of abas.values()) {
+        const leitura = aba.encaixe
+            ? aba.encaixe.lerConversas()
+            : aba.view?.webContents.executeJavaScript(LER_CONVERSAS).catch(() => null);
+        void Promise.resolve(leitura).then((resultado) => abas.get(aba.conta.id) === aba && sincronizarComLista(aba, resultado));
+    }
+}
+
+function mostrarLeituraDasListas() {
+    const linhas = config.contas.map((c) => {
+        const leitura = abas.get(c.id)?.leitura;
+        if (!leitura) return `${c.nome}: a lista ainda não foi lida (a página pode estar carregando ou sem login).`;
+        const ha = Math.round((Date.now() - leitura.quando) / 1000);
+        return leitura.conversas
+            ? `${c.nome}: ${leitura.conversas} conversa(s) na lista, ${leitura.comNaoLidas} com não lidas (lida há ${ha} s).`
+            : `${c.nome}: não achei a lista de conversas na página (lida há ${ha} s).`;
+    });
+    void dialog.showMessageBox(janela, {
+        type: "info",
+        title: "Leitura das listas",
+        message: "O que o programa consegue ler da lista de conversas de cada serviço",
+        detail: linhas.join("\n") || "Nenhum serviço adicionado.",
+    });
 }
 
 function marcarTodasComoLidas() {
@@ -244,10 +344,7 @@ function criarAbaEncaixada(conta) {
             mostrarJanela();
             mostrar(conta.id);
         },
-        aoMudarTitulo: (titulo) => {
-            aba.naoLidas = naoLidasDoTitulo(titulo);
-            enviarEstado();
-        },
+        aoMudarTitulo: (titulo) => atualizarNaoLidas(aba, naoLidasDoTitulo(titulo)),
         aoFalhar: (erro) =>
             void dialog.showMessageBox(janela, { type: "error", message: `Não consegui abrir o ${conta.nome}.`, detail: erro }),
     });
@@ -278,16 +375,24 @@ function criarAba(conta) {
     wc.on("page-title-updated", (_evento, titulo) => {
         const aba = abas.get(conta.id);
         if (!aba) return;
-        aba.naoLidas = naoLidasDoTitulo(titulo);
-        enviarEstado();
+        atualizarNaoLidas(aba, naoLidasDoTitulo(titulo));
     });
     wc.on("render-process-gone", (_evento, detalhes) => {
         if (detalhes.reason !== "clean-exit") wc.reload();
     });
-    view.setVisible(false);
-    janela.contentView.addChildView(view);
+    // Uma aba que nunca apareceu fica com a página em 0×0, e a lista de conversas dela não pode ser lida. Por isso
+    // cada aba é desenhada uma vez por baixo das outras e só então escondida; depois disso, mantém o tamanho.
+    const aba = { conta, view, naoLidas: 0, aquecendo: true };
+    janela.contentView.addChildView(view, 0);
+    const aquecida = () => {
+        if (!aba.aquecendo) return;
+        aba.aquecendo = false;
+        if (config.ativa !== conta.id) view.setVisible(false);
+    };
+    wc.once("did-finish-load", () => setTimeout(aquecida, 3000));
+    setTimeout(aquecida, 30_000);
     void wc.loadURL(TIPOS[conta.tipo].url);
-    abas.set(conta.id, { conta, view, naoLidas: 0 });
+    abas.set(conta.id, aba);
 }
 
 function mostrar(id) {
@@ -297,10 +402,12 @@ function mostrar(id) {
     if (id !== TODAS && !destino) id = TODAS;
     config.ativa = id;
     for (const [idAba, aba] of abas) {
-        aba.view?.setVisible(idAba === id);
+        aba.view?.setVisible(idAba === id || aba.aquecendo);
         if (aba.encaixe && idAba !== id) aba.encaixe.esconder();
     }
     caixa.setVisible(id === TODAS);
+    // A que aparece fica por cima das abas que ainda estão sendo aquecidas.
+    janela.contentView.addChildView(id === TODAS ? caixa : destino.view ?? caixa);
     posicionar();
     if (destino?.encaixe && id !== TODAS) destino.encaixe.mostrar(areaFisica());
     (id === TODAS ? caixa : abas.get(id).view)?.webContents.focus();
@@ -556,7 +663,16 @@ function mostrarJanela() {
 }
 
 function criarJanela() {
-    janela = new BaseWindow({ width: 1280, height: 820, minWidth: 640, minHeight: 480, title: "AppMensagens", icon: ICONE });
+    // Aberto pelo Windows ao entrar (--oculto), começa só na bandeja.
+    janela = new BaseWindow({
+        width: 1280,
+        height: 820,
+        minWidth: 640,
+        minHeight: 480,
+        title: "AppMensagens",
+        icon: ICONE,
+        show: !process.argv.includes(ARGUMENTO_OCULTO),
+    });
     janela.setMenu?.(null);
 
     barra = new WebContentsView({
@@ -602,6 +718,14 @@ function criarBandeja() {
         Menu.buildFromTemplate([
             { label: "Abrir AppMensagens", click: mostrarJanela },
             { label: "Sobre o AppMensagens", click: () => (mostrarJanela(), abrirSobre()) },
+            { type: "separator" },
+            {
+                label: "Iniciar com o Windows",
+                type: "checkbox",
+                checked: app.getLoginItemSettings({ args: [ARGUMENTO_OCULTO] }).openAtLogin,
+                click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, args: [ARGUMENTO_OCULTO] }),
+            },
+            { label: "Leitura das listas…", click: () => (mostrarJanela(), mostrarLeituraDasListas()) },
             { type: "separator" },
             { label: "Sair", click: () => app.quit() },
         ]),
@@ -658,4 +782,5 @@ app.whenReady().then(() => {
     lerMensagens();
     criarJanela();
     criarBandeja();
+    setInterval(lerListas, INTERVALO_LEITURA);
 });
