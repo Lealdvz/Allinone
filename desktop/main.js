@@ -2,7 +2,7 @@ const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, Tray, clipboard, 
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { ACHAR_CONVERSA, TOCAR_AUDIO, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
+const { ACHAR_CONVERSA, ACHAR_PESQUISA, PRIMEIRO_RESULTADO, TOCAR_AUDIO, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
 const { Encaixe, processoEmPrimeiroPlano } = require("./encaixe");
 const { PonteMcp } = require("./ponte-mcp");
 const { TIPOS, naoLidasDoTitulo } = require("./servicos");
@@ -522,15 +522,76 @@ const CLICAR_PELA_PAGINA = `((x, y) => {
 const lerConversaAberta = (pagina, nome, limite) =>
     pagina.avaliar(`${LER_CONVERSA_ABERTA}(${JSON.stringify(nome)}, ${limite})`);
 
+/** Ctrl+A e Backspace na caixa com o foco: apaga o que está escrito nela. */
+async function apagarTudo(enviar) {
+    await enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 });
+    await enviar("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 });
+    await enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await enviar("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+}
+
+/** Digita o nome na pesquisa de conversas do WhatsApp e devolve o ponto do resultado, ou null. */
+async function pesquisarConversa(pagina, nome) {
+    const caixa = await pagina.avaliar(ACHAR_PESQUISA + "()");
+    if (!caixa) return null;
+    // Número de quem não está nos contatos: se o formatado não achar, tenta só os dígitos.
+    const digitos = nome.replace(/\D/g, "");
+    const buscas = [nome.replace(/^~\s*/, "")];
+    if (/^\+?[\d\s().-]{8,}$/.test(nome.trim())) buscas.push(digitos);
+    for (const busca of buscas) {
+        await pagina.comEntrada(async (enviar) => {
+            await clicar(enviar, caixa);
+            await apagarTudo(enviar);
+            await enviar("Input.insertText", { text: busca });
+        }).catch(() => undefined);
+        // Os resultados chegam aos poucos: procura por até uns 4 segundos.
+        for (let i = 0; i < 16; i++) {
+            await pausa(250);
+            const ponto = await pagina.avaliar(`${ACHAR_CONVERSA}(${JSON.stringify(nome)}, false)`);
+            if (ponto) return ponto;
+        }
+    }
+    // O número achou a conversa, mas com o nome do contato salvo: abre essa, e quem chamou passa a usar o nome novo.
+    if (buscas.length > 1) {
+        for (let i = 0; i < 8; i++) {
+            const outro = await pagina.avaliar(PRIMEIRO_RESULTADO + "()");
+            if (outro?.nome) return outro;
+            await pausa(250);
+        }
+    }
+    await limparPesquisa(pagina);
+    return null;
+}
+
+/** Tira o texto da pesquisa, para a lista voltar a mostrar todas as conversas. */
+async function limparPesquisa(pagina) {
+    const caixa = await pagina.avaliar(ACHAR_PESQUISA + "()");
+    if (!caixa) return;
+    await pagina.comEntrada(async (enviar) => {
+        await clicar(enviar, caixa);
+        await apagarTudo(enviar);
+    }).catch(() => undefined);
+}
+
 /**
  * Abre a conversa na aba (sem trocar a aba que a pessoa está vendo) e devolve o que está na tela. Se ela já está
  * aberta, só lê. Rode dentro de naFila.
  */
-async function abrirConversa(aba, nome, limite) {
+async function abrirConversa(aba, nomePedido, limite) {
+    let nome = nomePedido;
     const pagina = paginaDa(aba);
     let tela = await lerConversaAberta(pagina, nome, limite);
     if (!tela?.confere) {
-        const ponto = await acharComEspera(() => pagina.avaliar(`${ACHAR_CONVERSA}(${JSON.stringify(nome)})`));
+        // No WhatsApp, só o que está à vista: a conversa antiga (fora da parte carregada da lista) vem pela pesquisa,
+        // bem mais rápido do que rolar a lista inteira.
+        const rolar = Boolean(aba.encaixe);
+        let ponto = await acharComEspera(() => pagina.avaliar(`${ACHAR_CONVERSA}(${JSON.stringify(nome)}, ${rolar})`), rolar ? 10 : 3);
+        let pesquisou = false;
+        if (!ponto && !aba.encaixe) {
+            ponto = await pesquisarConversa(pagina, nome);
+            pesquisou = Boolean(ponto);
+            if (ponto?.nome) nome = ponto.nome; // o número virou contato salvo
+        }
         if (!ponto) {
             const estado = await pagina.avaliar("JSON.stringify({ largura: innerWidth, altura: innerHeight, estado: document.visibilityState, texto: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 160) })");
             throw new Error(`Não achei a conversa "${nome}" na lista de "${aba.conta.nome}". (página: ${estado})`);
@@ -542,13 +603,14 @@ async function abrirConversa(aba, nome, limite) {
             if (i === 4) await pagina.avaliar(`${CLICAR_PELA_PAGINA}(${ponto.x}, ${ponto.y})`);
             tela = await lerConversaAberta(pagina, nome, limite);
         }
+        if (pesquisou) await limparPesquisa(pagina);
     }
     if (!tela?.confere) {
         // Sem leitura nenhuma: diz como está a página (tamanho e visibilidade), para achar a causa.
         const estado = await pagina.avaliar("JSON.stringify({ largura: innerWidth, altura: innerHeight, estado: document.visibilityState, texto: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 160) })");
         throw new Error(`Cliquei em "${nome}", mas a conversa aberta é "${tela?.titulo || "desconhecida"}". Nada foi feito.${estado ? ` (página: ${estado})` : ""}`);
     }
-    return tela;
+    return nome === nomePedido ? tela : { ...tela, renomeada: nome };
 }
 
 /**
@@ -984,6 +1046,10 @@ async function atualizarConversaAberta() {
     let conteudo;
     try {
         const tela = await naFila(aba, () => abrirConversa(aba, alvo.nome, 60));
+        if (tela.renomeada) {
+            renomearConversa(alvo.conta, alvo.nome, tela.renomeada);
+            return;
+        }
         conteudo = { ...cabecalhoDa(aba, alvo.nome), mensagens: tela.mensagens, participantes: tela.participantes ?? [], podeEnviar: Boolean(tela.caixa) };
     } catch (erro) {
         conteudo = { ...cabecalhoDa(aba, alvo.nome), mensagens: [], erro: erro instanceof Error ? erro.message : String(erro) };
@@ -1000,6 +1066,36 @@ async function atualizarConversaAberta() {
     if (texto === ultimaConversaEnviada) return;
     ultimaConversaEnviada = texto;
     unificada.webContents.send("conversa", conteudo);
+}
+
+/**
+ * A conversa guardada com o número agora tem o nome do contato salvo no WhatsApp: as notificações, a estrela e
+ * as marcas dela passam para o nome novo, e a tela única abre a conversa com esse nome.
+ */
+function renomearConversa(contaId, antigo, novo) {
+    const de = chaveDaConversa(contaId, antigo);
+    const para = chaveDaConversa(contaId, novo);
+    if (config.importantes.includes(de)) {
+        config.importantes = [...new Set(config.importantes.map((c) => (c === de ? para : c)))];
+        salvarConfig();
+    }
+    for (const mapa of [atividade, abertasAqui, vistas]) {
+        if (mapa.has(de)) {
+            if (!mapa.has(para)) mapa.set(para, mapa.get(de));
+            mapa.delete(de);
+        }
+    }
+    let mudou = false;
+    for (const m of mensagens) {
+        if (m.conta === contaId && normalizar(m.titulo) === normalizar(antigo)) {
+            m.titulo = novo;
+            mudou = true;
+        }
+    }
+    if (mudou) salvarMensagens();
+    unificada.webContents.send("abrir-aqui", { conta: contaId, nome: novo });
+    if (aberta?.conta === contaId && normalizar(aberta.nome) === normalizar(antigo)) abrirNaTelaUnica(contaId, novo);
+    enviarListaUnificada();
 }
 
 /**

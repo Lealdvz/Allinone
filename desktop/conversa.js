@@ -3,7 +3,7 @@
 // pessoa faria: a lista só desenha as conversas perto da parte visível. Devolve o centro do nome, em pixels da
 // página, para o programa clicar; null se a página ainda não tem tamanho; false se procurou e não achou.
 // O texto roda dentro da página: não pode usar nada deste módulo.
-const ACHAR_CONVERSA = `(async (nome) => {
+const ACHAR_CONVERSA = `(async (nome, rolar = true) => {
     // O mesmo emoji vem às vezes com o seletor de variação (U+FE0F) e às vezes sem, conforme a fonte (aviso ou
     // lista); marcas invisíveis de direção também variam. Comparar sem eles.
     const normalizar = (texto) =>
@@ -31,6 +31,8 @@ const ACHAR_CONVERSA = `(async (nome) => {
         const achados = [];
         for (const el of (lista ?? document).querySelectorAll("span, div, a, h2, h3, p")) {
             if (el.children.length > 3) continue;
+            // O que está escrito na caixa de pesquisa não é uma conversa.
+            if (el.closest('[contenteditable="true"], input')) continue;
             // O título guarda o nome inteiro, inclusive com emoji, que no texto vira imagem.
             const titulo = el.getAttribute("title");
             const igual = normalizar(titulo) === alvo || normalizar(el.textContent) === alvo;
@@ -57,7 +59,7 @@ const ACHAR_CONVERSA = `(async (nome) => {
     };
     let achado = achar();
     if (achado) return ponto(achado);
-    if (!lista) return false;
+    if (!lista || !rolar) return false;
     const inicio = lista.scrollTop;
     lista.scrollTop = 0;
     for (let passo = 0; passo < 60; passo++) {
@@ -495,6 +497,42 @@ async function acharComEspera(procurar, tentativas = 10) {
     return null;
 }
 
+// A caixa de pesquisa de conversas do WhatsApp (à esquerda): o ponto dela, para clicar e digitar.
+const ACHAR_PESQUISA = `(() => {
+    const caixas = [...document.querySelectorAll('[contenteditable="true"], input')].filter((el) => {
+        const r = el.getBoundingClientRect();
+        const rotulo = (el.getAttribute("aria-label") ?? "") + " " + (el.getAttribute("placeholder") ?? "") + " " + (el.getAttribute("title") ?? "");
+        return r.width && r.height && r.left < innerWidth * 0.5 && /pesquis|search|procur/i.test(rotulo);
+    });
+    caixas.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    const r = caixas[0]?.getBoundingClientRect();
+    return r ? { x: Math.round(r.left + Math.min(r.width, 200) / 2), y: Math.round(r.top + r.height / 2) } : null;
+})`;
+
+// Resultado da pesquisa por número: a primeira conversa da seção "Conversas" (o contato salvo com outro nome).
+// Devolve o ponto e o nome dela, ou null.
+const PRIMEIRO_RESULTADO = `(() => {
+    const titulos = /^(conversas|chats)$/i;
+    const outras = /^(grupos em comum|groups in common|contatos|contacts|mensagens|messages|outros contatos)$/i;
+    const esquerda = [...document.querySelectorAll("div, span, h2, h3")].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width && r.height && r.left < innerWidth * 0.5 && !el.children.length;
+    });
+    const cabeca = esquerda.find((el) => titulos.test(el.textContent.trim()));
+    if (!cabeca) return null;
+    const topo = cabeca.getBoundingClientRect().bottom;
+    const fim = esquerda.map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .filter(({ el, r }) => r.top > topo && outras.test(el.textContent.trim()))
+        .reduce((menor, { r }) => Math.min(menor, r.top), Infinity);
+    const nomes = [...document.querySelectorAll("span[title]")]
+        .map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .filter(({ el, r }) => r.width && r.left < innerWidth * 0.5 && r.top > topo && r.bottom < fim && !el.closest('[contenteditable="true"]'))
+        .sort((a, b) => a.r.top - b.r.top);
+    const primeiro = nomes[0];
+    if (!primeiro) return null;
+    return { x: Math.round(primeiro.r.left + Math.min(primeiro.r.width, 120) / 2), y: Math.round(primeiro.r.top + primeiro.r.height / 2), nome: primeiro.el.getAttribute("title") };
+})`;
+
 // Toca (ou pausa) o áudio de uma mensagem do WhatsApp: clica no botão dele na página. O som sai pelo programa.
 const TOCAR_AUDIO = `(async (marca) => {
     const caixa = document.querySelector('[data-appmensagens-audio="' + CSS.escape(marca) + '"]');
@@ -517,4 +555,4 @@ const TOCAR_AUDIO = `(async (marca) => {
     return "ok";
 })`;
 
-module.exports = { TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };
+module.exports = { PRIMEIRO_RESULTADO, ACHAR_PESQUISA, TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };
