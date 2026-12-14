@@ -269,6 +269,19 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
         // está tocando. Com ou sem identificador de mensagem (o WhatsApp às vezes não marca a mídia).
         let marcas = (window.__appMensagensAudios ??= 0);
         const SELETOR_AUDIO = '[data-icon*="audio-play"], [data-icon*="audio-pause"], [data-icon*="ptt-play"], [data-icon*="ptt-pause"], button[aria-label*="mensagem de voz" i], button[aria-label*="voice message" i], button[aria-label*="áudio" i], button[aria-label*="audio" i], [data-testid*="audio" i], [data-testid*="ptt" i], [data-testid*="voice" i]';
+        // Os tiques da minha mensagem: relógio (enviando), um tique (enviada), dois (entregue), dois azuis (lida).
+        // O ícone e o rótulo de acessibilidade dele ("Lida", "Entregue"), porque o WhatsApp muda o nome do ícone.
+        const estadoDe = (raiz) => {
+            const icone = raiz.querySelector('[data-icon^="msg-check"], [data-icon^="msg-dblcheck"], [data-icon^="msg-time"], [data-icon*="status-check"], [data-icon*="status-dblcheck"], [data-icon*="status-time"]');
+            if (!icone) return "";
+            const nome = icone.getAttribute("data-icon") ?? "";
+            const rotulo = limpar(icone.getAttribute("aria-label") ?? icone.closest("[aria-label]")?.getAttribute("aria-label") ?? "");
+            if (/time|clock/i.test(nome) || /pendente|enviando|pending/i.test(rotulo)) return "enviando";
+            if (/ack|read/i.test(nome) || /^(lida|lidas|vista|reproduzida|read|seen|played)$/i.test(rotulo)) return "lida";
+            if (/dblcheck/i.test(nome) || /^(entregue|delivered)$/i.test(rotulo)) return "entregue";
+            if (/check/i.test(nome) || /^(enviada|sent)$/i.test(rotulo)) return "enviada";
+            return "";
+        };
         const audioDe = (raiz) => {
             // A caixa do áudio (ptt_audio_body e afins) ou, nas versões sem data-testid, a volta do ícone de tocar.
             const caixa = raiz.querySelector('[data-testid*="ptt" i], [data-testid*="audio" i], [data-testid*="voice" i]') ??
@@ -332,6 +345,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                         quando: [...partes].reverse().find(ehHora) ?? HORA.exec(texto)?.[1] ?? "",
                         autor: quem && !/^(encaminhada|forwarded)$/i.test(quem) ? (ehNumero(quem) ? apelidos.get(quem) ?? quem : quem) : "",
                         minha: minhaAudio,
+                        ...(minhaAudio && estadoDe(linha) ? { estado: estadoDe(linha) } : {}),
                         texto: linha.querySelector('[data-testid="forwarded-header"]') ? "🎤 Mensagem de voz (encaminhada)" : "🎤 Mensagem de voz",
                         audio: audioSolto,
                     });
@@ -344,6 +358,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                         quando: partes[1],
                         autor: "",
                         minha: Boolean(linha.querySelector('[data-icon^="msg-check"], [data-icon^="msg-dblcheck"]')),
+                        ...(estadoDe(linha) ? { estado: estadoDe(linha) } : {}),
                         texto: apagada ? "🚫 Mensagem apagada" : partes[0],
                     });
                     continue;
@@ -435,6 +450,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                     ? { idAutor: /_(\\d{8,15})@c\\.us$/.exec(comId.getAttribute("data-id"))[1] }
                     : {}),
                 minha,
+                ...(minha && estadoDe(linha) ? { estado: estadoDe(linha) } : {}),
                 texto,
                 ...(citada ? { citada: limpar(textoDe(citada)).slice(0, 200) } : {}),
                 ...(reacoes ? { reacoes } : {}),

@@ -34,7 +34,7 @@ cada notificação das páginas do Chat e libera as notificações para elas. Os
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.
 
-- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.16.2.exe`. O Windows
+- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.17.0.exe`. O Windows
   pode avisar que o editor é desconhecido, porque o instalador não tem assinatura digital.
 - **Conversas (balão, abaixo do ☰):** o WhatsApp (todas as contas) e o Google Chat numa tela só, como se fossem
   um aplicativo.
@@ -44,6 +44,8 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
   - **Ler e responder:** clicar abre a conversa ali mesmo, sem trocar de aba. O programa abre a conversa na aba
     do serviço, por trás, lê as mensagens a cada 2 segundos e responde pela mesma conta. Enter envia, e
     Shift+Enter quebra a linha.
+  - **Tiques:** nas suas mensagens do WhatsApp, o estado vem do próprio WhatsApp: 🕓 enviando, ✓ enviada,
+    ✓✓ entregue e ✓✓ azul lida.
   - **Ordem:** pela hora, como no WhatsApp, de qualquer conta. Primeiro as conversas importantes; logo abaixo, as
     com mensagem não lida (a silenciada no WhatsApp não sobe); depois as demais. Em cada grupo, a mais recente
     vem primeiro, e a conversa lida continua no lugar da hora da última mensagem.
