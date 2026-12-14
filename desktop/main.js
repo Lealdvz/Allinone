@@ -24,6 +24,7 @@ let caixa;
 let bandeja;
 let saindo = false;
 let totalAnterior = 0;
+let novasAnteriores = 0;
 /** id da conta -> { conta, view, naoLidas } */
 const abas = new Map();
 let config;
@@ -455,8 +456,12 @@ function enviarEstado() {
     });
     janela.setTitle(total ? `(${total}) AppMensagens` : "AppMensagens");
     bandeja?.setToolTip(total ? `AppMensagens: ${total} não lida(s)` : "AppMensagens");
-    if (total > totalAnterior && !janela.isFocused()) janela.flashFrame(true);
+    // Pisca o botão na barra de tarefas a cada mensagem nova em Todas, ou quando o contador de algum serviço sobe
+    // (o título conta conversas, não mensagens: a segunda mensagem da mesma conversa não muda o número). Para de
+    // piscar quando a janela ganha o foco.
+    if ((total > totalAnterior || novas > novasAnteriores) && !janela.isFocused()) janela.flashFrame(true);
     totalAnterior = total;
+    novasAnteriores = novas;
 }
 
 function adicionarConta(tipo) {
@@ -813,6 +818,7 @@ app.whenReady().then(() => {
     app.setAppUserModelId("com.appmensagens.desktop");
     config = lerConfig();
     lerMensagens();
+    novasAnteriores = mensagens.filter((m) => !m.lida).length; // as que já estavam não lidas não fazem piscar
     criarJanela();
     criarBandeja();
     setInterval(lerListas, INTERVALO_LEITURA);
