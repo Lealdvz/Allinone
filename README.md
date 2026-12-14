@@ -34,13 +34,14 @@ cada notificação das páginas do Chat e libera as notificações para elas. Os
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.
 
-- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.18.1.exe`. O Windows
+- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.18.2.exe`. O Windows
   pode avisar que o editor é desconhecido, porque o instalador não tem assinatura digital.
 - **Conversas (balão, abaixo do ☰):** o WhatsApp (todas as contas) e o Google Chat numa tela só, como se fossem
   um aplicativo.
-  - **A lista:** a lista inteira de conversas de cada WhatsApp e do Google Chat, como no WhatsApp, inclusive o
-    que chegou com o programa fechado. Ao abrir o programa e a cada 10 minutos, ele rola por trás a lista da aba
-    (até 200 conversas), nunca com a aba na sua frente; a cada poucos segundos, lê o alto da lista.
+  - **A lista:** a lista inteira de conversas de cada WhatsApp, como no WhatsApp, inclusive o que chegou com o
+    programa fechado. Ao abrir o programa e a cada 10 minutos, ele rola por trás a lista da aba (até 200
+    conversas), nunca com a aba na sua frente; a cada poucos segundos, lê o alto da lista. Do Google Chat, as
+    conversas que a lista dele mostra, sem rolar: escondido, o Chat não redesenha a lista depois de rolar.
     Ao lado de cada uma há uma etiqueta de onde ela é: **Empresarial** ou **Particular** (conforme o uso marcado
     na aba do WhatsApp) ou **Google Chat**.
   - **Ler e responder:** clicar abre a conversa ali mesmo, sem trocar de aba. O programa abre a conversa na aba

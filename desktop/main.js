@@ -363,14 +363,15 @@ const lerLista = (aba, limite) =>
         : aba.view?.webContents.executeJavaScript(limite ? `${LER_LISTA_INTEIRA}(${limite})` : LER_CONVERSAS).catch(() => null);
 
 /**
- * A tela única mostra a lista inteira de cada serviço, inclusive o que chegou com o programa fechado. A leitura de
+ * A tela única mostra a lista inteira de cada WhatsApp, inclusive o que chegou com o programa fechado. A leitura de
  * 20 s só vê o alto da lista; a inteira rola a lista da aba, por isso roda ao abrir e a cada 10 minutos, e nunca
- * com a aba na frente da pessoa, para a lista não correr sob o mouse.
+ * com a aba na frente da pessoa, para a lista não correr sob o mouse. O Google Chat (navegador encaixado) fica de
+ * fora: escondido, ele não redesenha a lista depois de rolar, e as leituras seguintes vinham vazias.
  */
 const LIMITE_LISTA_INTEIRA = 200;
 const INTERVALO_LISTA_INTEIRA = 10 * 60_000;
 function hojeLeListaInteira(aba) {
-    if (!daTelaUnica(aba) || (aba.listaInteiraEm && Date.now() - aba.listaInteiraEm < INTERVALO_LISTA_INTEIRA)) return false;
+    if (!daTelaUnica(aba) || aba.encaixe || (aba.listaInteiraEm && Date.now() - aba.listaInteiraEm < INTERVALO_LISTA_INTEIRA)) return false;
     const naFrente = config.ativa === aba.conta.id && janela?.isVisible() && !janela.isMinimized();
     return !naFrente;
 }
