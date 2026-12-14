@@ -205,19 +205,29 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
     if (linhasWhatsApp.length) {
         const HORA = /\\b(\\d{1,2}:\\d{2})\\b(?!.*\\d{1,2}:\\d{2})/s;
         for (const linha of [...linhasWhatsApp].slice(-limite)) {
-            const bolha = linha.querySelector(".message-in, .message-out");
+            // A mensagem: o identificador dela começa com true_ (minha) ou false_ (recebida). As classes
+            // message-in/message-out são das versões antigas do WhatsApp Web; data-pre-plain-text, das mensagens de texto.
+            const comId = linha.querySelector('[data-id^="true_"], [data-id^="false_"]');
+            const bolha = comId ?? linha.querySelector(".message-in, .message-out") ?? linha.querySelector("[data-pre-plain-text]")?.parentElement;
             if (!bolha) {
                 const texto = limpar(linha.innerText);
                 if (texto && texto.length < 60) mensagens.push({ separador: texto });
                 continue;
             }
-            const minha = bolha.classList.contains("message-out");
+            const minha = comId
+                ? comId.getAttribute("data-id").startsWith("true_")
+                : Boolean(linha.querySelector(".message-out"));
             const cabeca = bolha.querySelector("[data-pre-plain-text]");
             const pre = /^\\[([^\\]]*)\\]\\s*(.*?):\\s*$/.exec(cabeca?.getAttribute("data-pre-plain-text") ?? "");
             const trechos = [...(cabeca ?? bolha).querySelectorAll("span.selectable-text")].filter(
                 (el) => !el.closest('[aria-label*="citada" i], [aria-label*="quoted" i]'),
             );
             let texto = limpar(trechos.at(-1)?.innerText ?? "");
+            if (!texto && cabeca) {
+                // Texto sem o span de sempre: o que a bolha mostra, sem a linha do autor e sem a hora do fim.
+                texto = limpar((cabeca.innerText ?? "").replace(/\\s*\\d{1,2}:\\d{2}\\s*$/, ""));
+                if (pre?.[2] && texto.startsWith(pre[2])) texto = limpar(texto.slice(pre[2].length));
+            }
             const citada = bolha.querySelector('[aria-label*="citada" i] span.selectable-text, [aria-label*="quoted" i] span.selectable-text');
             if (!texto) {
                 const icone = [...bolha.querySelectorAll("[data-icon]")].map((el) => el.getAttribute("data-icon")).join(" ");

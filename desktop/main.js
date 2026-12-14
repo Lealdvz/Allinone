@@ -475,6 +475,18 @@ async function tecla(enviar, { shift = false } = {}) {
     await enviar("Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
 
+/** Clique feito por eventos dentro da página, no elemento do ponto: vale mesmo com a página escondida. */
+const CLICAR_PELA_PAGINA = `((x, y) => {
+    const alvo = document.elementFromPoint(x, y);
+    if (!alvo) return false;
+    for (const tipo of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+        const Evento = tipo.startsWith("pointer") ? PointerEvent : MouseEvent;
+        const apertado = tipo.endsWith("down");
+        alvo.dispatchEvent(new Evento(tipo, { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0, buttons: apertado ? 1 : 0, pointerType: "mouse", isPrimary: true }));
+    }
+    return true;
+})`;
+
 const lerConversaAberta = (pagina, nome, limite) =>
     pagina.avaliar(`${LER_CONVERSA_ABERTA}(${JSON.stringify(nome)}, ${limite})`);
 
@@ -488,11 +500,12 @@ async function abrirConversa(aba, nome, limite) {
     if (!tela?.confere) {
         const ponto = await acharComEspera(() => pagina.avaliar(`${ACHAR_CONVERSA}(${JSON.stringify(nome)})`));
         if (!ponto) throw new Error(`Não achei a conversa "${nome}" na lista de "${aba.conta.nome}".`);
-        await pagina.comEntrada((enviar) => clicar(enviar, ponto));
-        for (let i = 0; i < 10; i++) {
+        await pagina.comEntrada((enviar) => clicar(enviar, ponto)).catch(() => undefined);
+        for (let i = 0; i < 12 && !tela?.confere; i++) {
             await pausa(400);
+            // O clique de verdade não chegou (página escondida, como o Google Chat no Edge): clica pela página.
+            if (i === 4) await pagina.avaliar(`${CLICAR_PELA_PAGINA}(${ponto.x}, ${ponto.y})`);
             tela = await lerConversaAberta(pagina, nome, limite);
-            if (tela?.confere) break;
         }
     }
     if (!tela?.confere) {
@@ -631,6 +644,12 @@ const daTelaUnica = (aba) => TIPOS_DA_TELA_UNICA.has(aba.conta.tipo);
 const UM_DIA = 24 * 60 * 60 * 1000;
 /** Quanto tempo a conversa fica na lista depois da última novidade ou de a pessoa abrir. */
 const PERMANENCIA = 12 * 60 * 60 * 1000;
+
+/**
+ * Com a tela única na frente, as abas dela ficam visíveis por baixo, cobertas: página escondida não recebe clique
+ * nem tecla (o Chromium descarta), e a conversa não abriria.
+ */
+const porBaixoDaTelaUnica = (aba) => config.ativa === CONVERSAS && daTelaUnica(aba);
 
 const chaveDaConversa = (conta, nome) => `${conta}|${normalizar(nome)}`;
 /** Conversa -> quando teve novidade por último (mensagem, contador que subiu, prévia que mudou). */
@@ -897,7 +916,7 @@ function criarAba(conta) {
     const aquecida = () => {
         if (!aba.aquecendo) return;
         aba.aquecendo = false;
-        if (config.ativa !== conta.id) view.setVisible(false);
+        if (config.ativa !== conta.id && !porBaixoDaTelaUnica(aba)) view.setVisible(false);
     };
     wc.once("did-finish-load", () => setTimeout(aquecida, 3000));
     setTimeout(aquecida, 30_000);
@@ -915,7 +934,7 @@ function mostrar(id, { focar = true } = {}) {
     const painel = id === TODAS ? caixa : id === CONVERSAS ? unificada : null;
     config.ativa = id;
     for (const [idAba, aba] of abas) {
-        aba.view?.setVisible(idAba === id || aba.aquecendo);
+        aba.view?.setVisible(idAba === id || aba.aquecendo || porBaixoDaTelaUnica(aba));
         if (aba.encaixe && idAba !== id) aba.encaixe.esconder();
     }
     caixa.setVisible(id === TODAS);
