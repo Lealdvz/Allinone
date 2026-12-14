@@ -3,3 +3,14 @@ dist/
 servidor/dados/
 servidor/.env
 *.log
+
+# Dados locais e logins: ficam só na máquina de quem usa, nunca no git.
+.env
+*.env
+!*.env.exemplo
+contas*.json
+mcp.json
+navegador/
+*.pem
+*.key
+*.pfx
