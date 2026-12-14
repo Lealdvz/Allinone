@@ -174,13 +174,76 @@ const LER_CONVERSAS = `(() => {
                     /^((conversa|grupo|chat) )?(silenciad[ao]|muted)$/i.test(limpar(el.getAttribute("aria-label"))) ||
                     /^((conversa|grupo|chat) )?(silenciad[ao]|muted)$/i.test(limpar(el.getAttribute("title"))),
             );
-            conversas.push({ nome, previa, naoLidas, silenciada });
+            // A hora da última mensagem, como a lista mostra ("10:46", "Ontem", "12/12/2026"): ordena a tela única.
+            const hora = textos.find((t) => HORA.test(t)) ?? "";
+            conversas.push({ nome, previa, naoLidas, silenciada, hora });
             if (conversas.length >= 80) break;
         }
         if (conversas.length) break;
     }
     return { conversas };
 })()`;
+
+// Lê a lista inteira, e não só o que cabe na tela: a lista do WhatsApp só desenha as linhas visíveis. Rola a lista
+// do começo ao fim (ou até o limite), juntando o que LER_CONVERSAS acha em cada pedaço, e volta para onde estava.
+// Inclui os iframes da mesma origem (a lista do Google Chat fica num).
+const LER_LISTA_INTEIRA = `(async (limite) => {
+    const ler = ${LER_CONVERSAS.slice(0, -2)};
+    const esperar = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
+    if (!innerWidth || !innerHeight) return null;
+    let lista = null;
+    let esquerda = Infinity;
+    const docs = [document];
+    for (const quadro of document.querySelectorAll("iframe")) {
+        try {
+            if (quadro.contentDocument?.body) docs.push(quadro.contentDocument);
+        } catch {
+            // Iframe de outra origem: não dá para ler.
+        }
+    }
+    for (const doc of docs) {
+        for (const el of doc.querySelectorAll("div, ul, nav, section")) {
+            if (el.scrollHeight <= el.clientHeight + 40 || el.clientHeight < 150) continue;
+            if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
+            const r = el.getBoundingClientRect();
+            const dx = doc === document ? 0 : [...document.querySelectorAll("iframe")].find((q) => q.contentDocument === doc)?.getBoundingClientRect().left ?? 0;
+            if (r.left + dx > innerWidth * 0.5 || r.width > innerWidth * 0.75) continue;
+            if (!lista || r.left + dx < esquerda - 20) {
+                lista = el;
+                esquerda = r.left + dx;
+            }
+        }
+        if (lista) break;
+    }
+    const juntas = new Map();
+    const juntar = (leitura) => {
+        for (const c of leitura?.conversas ?? []) if (c.nome && !juntas.has(c.nome)) juntas.set(c.nome, c);
+    };
+    if (!lista) {
+        juntar(ler());
+        return { conversas: [...juntas.values()], inteira: false };
+    }
+    const inicio = lista.scrollTop;
+    try {
+        lista.scrollTop = 0;
+        for (let passo = 0; passo < 100 && juntas.size < limite; passo++) {
+            await esperar(300); // a lista desenha as conversas da parte nova
+            juntar(ler());
+            const antes = lista.scrollTop;
+            lista.scrollTop += lista.clientHeight * 0.8;
+            if (lista.scrollTop === antes) {
+                await esperar(700); // no fim: a lista pode estar trazendo mais conversas
+                if (lista.scrollTop + lista.clientHeight >= lista.scrollHeight - 2) {
+                    juntar(ler());
+                    break;
+                }
+            }
+        }
+    } finally {
+        lista.scrollTop = inicio;
+    }
+    return { conversas: [...juntas.values()].slice(0, limite), inteira: true };
+})`;
 
 // Lê a conversa aberta à direita da lista: para a tela única de conversas e para o Claude (MCP). Recebe o nome
 // esperado e quantas mensagens devolver. "confere" diz se o cabeçalho da conversa aberta tem esse nome: sem isso,
@@ -667,4 +730,4 @@ const TOCAR_AUDIO = `(async (marca) => {
     return "ok";
 })`;
 
-module.exports = { MAIS_REACOES, ROLAR_SELETOR, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, PRIMEIRO_RESULTADO, ACHAR_PESQUISA, TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };
+module.exports = { LER_LISTA_INTEIRA, MAIS_REACOES, ROLAR_SELETOR, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, PRIMEIRO_RESULTADO, ACHAR_PESQUISA, TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };

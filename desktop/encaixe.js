@@ -236,8 +236,8 @@ class Encaixe {
     }
 
     /** Lê a lista de conversas da página do serviço; null se o navegador não está aberto. */
-    lerConversas() {
-        return this.processo && this.canal ? this.canal.lerConversas() : null;
+    lerConversas(limite) {
+        return this.processo && this.canal ? this.canal.lerConversas(limite) : null;
     }
 
     /**

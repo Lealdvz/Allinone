@@ -1,7 +1,7 @@
 // Canal de depuração com o navegador encaixado, pelo --remote-debugging-pipe: duas pontas de pipe herdadas
 // pelo processo (3: o navegador lê, 4: o navegador escreve), sem porta de rede que outro programa alcance.
 // Cada mensagem é um JSON terminado por \0.
-const { ACHAR_CONVERSA, LER_CONVERSAS, acharComEspera } = require("./conversa");
+const { ACHAR_CONVERSA, LER_CONVERSAS, LER_LISTA_INTEIRA, acharComEspera } = require("./conversa");
 
 const BINDING = "__appMensagensCdp";
 
@@ -252,12 +252,13 @@ class CanalCdp {
         return false;
     }
 
-    /** Lê a lista de conversas (veja LER_CONVERSAS) da página que tiver uma. */
-    async lerConversas() {
+    /** Lê a lista de conversas (veja LER_CONVERSAS) da página que tiver uma; com limite, a lista inteira. */
+    async lerConversas(limite) {
+        const expression = limite ? `${LER_LISTA_INTEIRA}(${Number(limite)})` : LER_CONVERSAS;
         let resposta = null;
         for (const s of this.paginas) {
             const valor = (
-                await this.enviar("Runtime.evaluate", { expression: LER_CONVERSAS, returnByValue: true }, s).catch(() => null)
+                await this.enviar("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, s).catch(() => null)
             )?.result?.value;
             if (valor?.conversas?.length) return valor;
             resposta ??= valor ?? null;
