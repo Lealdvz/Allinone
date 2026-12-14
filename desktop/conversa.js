@@ -249,17 +249,21 @@ const LER_LISTA_INTEIRA = `(async (limite) => {
 // quando estão à vista, e a lista pode ter ficado rolada lá para baixo (pela pessoa ou pela leitura da lista
 // inteira). Devolve true se rolou.
 const LISTA_NO_TOPO = `(() => {
-    let lista = null;
-    for (const el of document.querySelectorAll("div, ul, nav, section")) {
-        if (el.scrollHeight <= el.clientHeight + 40 || el.clientHeight < 150 || el.scrollTop === 0) continue;
-        if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
+    // Todas as áreas que rolam na metade esquerda (o painel inteiro e a lista dentro dele): rolar só uma deixava a
+    // outra fora do lugar, com a pesquisa acima da tela e a lista sem as conversas do alto.
+    let rolou = false;
+    for (const el of document.querySelectorAll("div, ul, nav, section, header")) {
+        if (!el.scrollTop || el.scrollHeight <= el.clientHeight) continue;
         const r = el.getBoundingClientRect();
-        if (r.left > innerWidth * 0.5 || r.width > innerWidth * 0.75) continue;
-        if (!lista || r.left < lista.getBoundingClientRect().left - 20) lista = el;
+        if (r.left > innerWidth * 0.5) continue;
+        el.scrollTop = 0;
+        rolou = true;
     }
-    if (!lista) return false;
-    lista.scrollTop = 0;
-    return true;
+    if (document.scrollingElement?.scrollTop) {
+        document.scrollingElement.scrollTop = 0;
+        rolou = true;
+    }
+    return rolou;
 })`;
 
 // Lê a conversa aberta à direita da lista: para a tela única de conversas e para o Claude (MCP). Recebe o nome
@@ -625,11 +629,23 @@ const ACHAR_PESQUISA = `(() => {
     const caixas = [...document.querySelectorAll('[contenteditable="true"], input')].filter((el) => {
         const r = el.getBoundingClientRect();
         const rotulo = (el.getAttribute("aria-label") ?? "") + " " + (el.getAttribute("placeholder") ?? "") + " " + (el.getAttribute("title") ?? "");
-        return r.width && r.height && r.left < innerWidth * 0.5 && /pesquis|search|procur/i.test(rotulo);
+        if (!r.width || !r.height || r.left > innerWidth * 0.5) return false;
+        if (/pesquis|search|procur/i.test(rotulo)) return true;
+        // A pesquisa do WhatsApp é um input sem rótulo (o "Pesquisar" é um elemento à parte, que some com texto):
+        // a caixa de texto larga no alto da coluna da esquerda.
+        const tipo = (el.getAttribute("type") ?? "text").toLowerCase();
+        return el.tagName === "INPUT" && /^(text|search)$/.test(tipo) && r.width > 150 && r.top < innerHeight * 0.35;
     });
-    caixas.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    // A que está à vista primeiro (há uma caixa escondida acima da tela), depois a mais alta.
+    const escondida = (el) => (el.getBoundingClientRect().top < 0 ? 1 : 0);
+    caixas.sort((a, b) => escondida(a) - escondida(b) || a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    // Fora da tela (o painel ficou rolado): traz para a vista, senão o clique cai fora dela.
+    const fora = (el) => { const q = el.getBoundingClientRect(); return q.top < 0 || q.bottom > innerHeight; };
+    if (caixas[0] && fora(caixas[0])) caixas[0].scrollIntoView({ block: "nearest" });
     const r = caixas[0]?.getBoundingClientRect();
-    return r ? { x: Math.round(r.left + Math.min(r.width, 200) / 2), y: Math.round(r.top + r.height / 2) } : null;
+    // O texto que está na pesquisa: com ele, a lista mostra só os resultados, e não as conversas.
+    const texto = (caixas[0]?.tagName === "INPUT" ? caixas[0].value : caixas[0]?.innerText ?? "").replace(/\\s+/g, " ").trim();
+    return r ? { x: Math.round(r.left + Math.min(r.width, 200) / 2), y: Math.round(r.top + r.height / 2), texto } : null;
 })`;
 
 // Resultado da pesquisa por número: a primeira conversa da seção "Conversas" (o contato salvo com outro nome).

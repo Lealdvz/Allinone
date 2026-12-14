@@ -384,7 +384,12 @@ function lerListas(filtro = () => true) {
         if (aba.lendoLista) continue;
         aba.lendoLista = true;
         const inteira = hojeLeListaInteira(aba);
-        void naFila(aba, () => lerLista(aba, inteira ? LIMITE_LISTA_INTEIRA : 0))
+        // Com a pessoa olhando a aba, a lista fica como ela deixou; senão, sem pesquisa e no começo, para ler certo.
+        const naFrente = config.ativa === aba.conta.id && janela?.isVisible() && !janela.isMinimized();
+        void naFila(aba, async () => {
+            if (!naFrente) await prepararLista(aba);
+            return lerLista(aba, inteira ? LIMITE_LISTA_INTEIRA : 0);
+        })
             .then((resultado) => {
                 if (inteira && resultado?.inteira) aba.listaInteiraEm = Date.now();
                 if (abas.get(aba.conta.id) === aba) sincronizarComLista(aba, resultado);
@@ -545,7 +550,8 @@ const lerConversaAberta = (pagina, nome, limite) =>
 
 /** Ctrl+A e Backspace na caixa com o foco: apaga o que está escrito nela. */
 async function apagarTudo(enviar) {
-    await enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 });
+    // Ctrl+A pelo protocolo só seleciona com o comando junto (sem ele, a tecla chega mas não seleciona nada).
+    await enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2, commands: ["selectAll"] });
     await enviar("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 });
     await enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
     await enviar("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
@@ -560,9 +566,10 @@ async function pesquisarConversa(pagina, nome) {
     const buscas = [nome.replace(/^~\s*/, "")];
     if (/^\+?[\d\s().-]{8,}$/.test(nome.trim())) buscas.push(digitos);
     for (const busca of buscas) {
+        if (!(await limparPesquisa(pagina))) return null;
+        const vazia = (await pagina.avaliar(ACHAR_PESQUISA + "()")) ?? caixa;
         await pagina.comEntrada(async (enviar) => {
-            await clicar(enviar, caixa);
-            await apagarTudo(enviar);
+            await clicar(enviar, vazia);
             await enviar("Input.insertText", { text: busca });
         }).catch(() => undefined);
         // Os resultados chegam aos poucos: procura por até uns 4 segundos.
@@ -584,14 +591,56 @@ async function pesquisarConversa(pagina, nome) {
     return null;
 }
 
-/** Tira o texto da pesquisa, para a lista voltar a mostrar todas as conversas. */
+/**
+ * Tira o texto da pesquisa, para a lista voltar a mostrar todas as conversas, e confere que saiu: com texto na
+ * pesquisa, a lista mostra só os resultados, e a leitura e a procura de conversas saem erradas. Tenta Ctrl+A e
+ * Backspace, depois Backspace letra a letra, depois Esc. Devolve true se a pesquisa ficou vazia.
+ */
 async function limparPesquisa(pagina) {
-    const caixa = await pagina.avaliar(ACHAR_PESQUISA + "()");
-    if (!caixa) return;
-    await pagina.comEntrada(async (enviar) => {
-        await clicar(enviar, caixa);
-        await apagarTudo(enviar);
-    }).catch(() => undefined);
+    let mexeu = false;
+    for (let tentativa = 0; tentativa < 4; tentativa++) {
+        const caixa = await pagina.avaliar(ACHAR_PESQUISA + "()");
+        if (!caixa?.texto) break;
+        mexeu = true;
+        await pagina.comEntrada(async (enviar) => {
+            await clicar(enviar, caixa);
+            await apagarTudo(enviar);
+            if (tentativa >= 1) {
+                for (let i = 0; i < caixa.texto.length + 2; i++) {
+                    await enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+                    await enviar("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+                }
+            }
+            if (tentativa >= 2) await teclaEsc(enviar);
+        }).catch(() => undefined);
+        await pausa(250);
+    }
+    const vazia = !(await pagina.avaliar(ACHAR_PESQUISA + "()"))?.texto;
+    // Com o foco na pesquisa, o WhatsApp mostra "Pesquisas recentes" no lugar da lista: tira o foco dela.
+    if (mexeu || (await pagina.avaliar("document.activeElement?.tagName === \"INPUT\""))) {
+        await pagina.comEntrada((enviar) => teclaEsc(enviar)).catch(() => undefined);
+        await pagina.avaliar("document.activeElement?.blur?.(), true");
+        await pausa(250);
+    }
+    return vazia;
+}
+
+async function teclaEsc(enviar) {
+    await enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await enviar("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+}
+
+/**
+ * Deixa a lista do WhatsApp como ela é de verdade antes de ler ou procurar: sem texto na pesquisa (que filtra a
+ * lista) e rolada até o começo (a página só tem as conversas que estão à vista). Rode dentro de naFila.
+ */
+async function prepararLista(aba) {
+    if (aba.encaixe || aba.conta.tipo !== "whatsapp") return;
+    const pagina = paginaDa(aba);
+    // Primeiro o painel no lugar (a pesquisa à vista), depois a pesquisa vazia, e a lista no começo de novo.
+    if (await pagina.avaliar(LISTA_NO_TOPO + "()")) await pausa(300);
+    await limparPesquisa(pagina);
+    if (await pagina.avaliar(LISTA_NO_TOPO + "()")) await pausa(300);
 }
 
 /**
@@ -603,6 +652,7 @@ async function abrirConversa(aba, nomePedido, limite) {
     const pagina = paginaDa(aba);
     let tela = await lerConversaAberta(pagina, nome, limite);
     if (!tela?.confere) {
+        await prepararLista(aba);
         // No WhatsApp, só o que está à vista: a conversa antiga (fora da parte carregada da lista) vem pela pesquisa,
         // bem mais rápido do que rolar a lista inteira.
         const rolar = Boolean(aba.encaixe);
@@ -619,7 +669,8 @@ async function abrirConversa(aba, nomePedido, limite) {
         }
         if (!ponto) {
             const estado = await pagina.avaliar("JSON.stringify({ largura: innerWidth, altura: innerHeight, estado: document.visibilityState, texto: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 160) })");
-            throw new Error(`Não achei a conversa "${nome}" na lista de "${aba.conta.nome}". (página: ${estado})`);
+            const pesquisa = JSON.stringify(await pagina.avaliar(ACHAR_PESQUISA + "()"));
+            throw new Error(`Não achei a conversa "${nome}" na lista de "${aba.conta.nome}". (página: ${estado}; pesquisa: ${pesquisa})`);
         }
         // A lista se reordena quando chega mensagem: a posição achada há pouco pode já ser de outra conversa. Por
         // isso a posição é procurada de novo logo antes de cada clique, e, se abriu outra conversa, tenta de novo.
