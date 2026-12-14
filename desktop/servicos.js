@@ -17,6 +17,8 @@ const TIPOS = {
         url: "https://chat.google.com/",
         encaixado: true,
         origens: ["https://chat.google.com", "https://mail.google.com"],
+        // Login só do Google Chat ("dynamite" é o nome interno dele), que depois volta ao Chat.
+        login: "https://accounts.google.com/ServiceLogin?service=dynamite&continue=https%3A%2F%2Fchat.google.com%2F",
     },
 };
 

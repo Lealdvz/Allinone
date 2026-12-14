@@ -175,6 +175,7 @@ class Encaixe {
         this.refs = new Map();
         this.canal = new CanalCdp(processo, {
             origens: this.opcoes.origens,
+            login: this.opcoes.login,
             aoNotificar: (dados, sessao) => {
                 if (dados.ref) {
                     this.refs.set(dados.ref, sessao);

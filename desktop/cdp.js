@@ -101,7 +101,7 @@ class CanalCdp {
     vigiarJanela(info) {
         if (info.type !== "page") return;
         this.principal ??= info.targetId;
-        if (info.targetId === this.principal) return;
+        if (info.targetId === this.principal) return this.manterNoServico(info);
         let endereco;
         try {
             endereco = new URL(info.url);
@@ -152,6 +152,26 @@ class CanalCdp {
         }
     }
 
+    /**
+     * Sem login, o Google Chat manda para a propaganda do Google Workspace, e o "Fazer login" de lá leva ao cadastro
+     * de empresa, sem botão de voltar no modo app. A página principal que cai no Workspace vai direto ao login do
+     * Google, que depois volta ao Chat.
+     */
+    manterNoServico(info) {
+        if (!this.opcoes.login) return;
+        let endereco;
+        try {
+            endereco = new URL(info.url);
+        } catch {
+            return;
+        }
+        if (endereco.hostname !== "workspace.google.com") return;
+        const sessao = this.sessaoDe?.get(info.targetId);
+        if (!sessao || this.levandoAoLogin === info.url) return;
+        this.levandoAoLogin = info.url;
+        void this.enviar("Page.navigate", { url: this.opcoes.login }, sessao).catch(() => {});
+    }
+
     async evento({ method, params, sessionId }) {
         if (method === "Target.targetCreated" || method === "Target.targetInfoChanged") return this.vigiarJanela(params.targetInfo);
         if (method === "Target.attachedToTarget") return this.preparar(params);
@@ -176,7 +196,11 @@ class CanalCdp {
                 // Nas versões novas, cada aba é um alvo acima da página: é preciso descer até ela.
                 await this.enviar("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, s);
             } else if (targetInfo.type === "page" || targetInfo.type === "iframe") {
-                if (targetInfo.type === "page") this.paginas.add(s);
+                if (targetInfo.type === "page") {
+                    this.paginas.add(s);
+                    (this.sessaoDe ??= new Map()).set(targetInfo.targetId, s);
+                    this.manterNoServico(targetInfo);
+                }
                 await this.enviar("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, s);
                 // O binding só aparece nos contextos com o domínio Runtime ligado.
                 await this.enviar("Runtime.enable", {}, s);

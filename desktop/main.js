@@ -1118,6 +1118,7 @@ function criarAbaEncaixada(conta) {
         perfil: path.join(app.getPath("userData"), "navegador", conta.id),
         pai: hwndDaJanela,
         origens: TIPOS[conta.tipo].origens ?? [],
+        login: TIPOS[conta.tipo].login,
         aoNotificar: (dados) => receberNotificacao(aba, dados),
         aoClicar: () => {
             mostrarJanela();
