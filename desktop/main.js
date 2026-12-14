@@ -54,6 +54,9 @@ const MAXIMO_NOME = 40;
 const LADO_IMAGEM = 96;
 const imagemValida = (imagem) => typeof imagem === "string" && imagem.length < 200_000 && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(imagem);
 
+const MAXIMO_SEGUNDOS = 3600;
+const segundosValidos = (n) => Number.isInteger(n) && n >= 0 && n <= MAXIMO_SEGUNDOS;
+
 function lerConfig() {
     try {
         const lido = JSON.parse(fs.readFileSync(arquivoConfig(), "utf8"));
@@ -85,6 +88,7 @@ function lerConfig() {
             importantes: Array.isArray(lido.importantes)
                 ? lido.importantes.filter((c) => typeof c === "string" && c.length < 300).slice(0, 300)
                 : [],
+            segundosParaVoltar: segundosValidos(lido.segundosParaVoltar) ? lido.segundosParaVoltar : 0,
         };
     } catch {
         const iniciais = Object.entries(TIPOS).filter(([, t]) => !t.opcional);
@@ -94,6 +98,7 @@ function lerConfig() {
             voltarParaTodas: true,
             mcp: true,
             importantes: [],
+            segundosParaVoltar: 0,
         };
     }
 }
@@ -1427,8 +1432,8 @@ function abrirConfiguracoes() {
         parent: janela,
         modal: true,
         useContentSize: true,
-        width: 440,
-        height: 330,
+        width: 470,
+        height: 333,
         resizable: false,
         minimizable: false,
         maximizable: false,
@@ -1447,7 +1452,11 @@ function abrirConfiguracoes() {
         abas.get(config.ativa)?.encaixe?.focar();
     });
     void janelaConfiguracoes.loadFile(path.join(__dirname, "configuracoes", "index.html"), {
-        query: { versao: require("./package.json").version, voltarParaTodas: config.voltarParaTodas ? "1" : "0" },
+        query: {
+            versao: require("./package.json").version,
+            voltarParaTodas: config.voltarParaTodas ? "1" : "0",
+            segundosParaVoltar: String(config.segundosParaVoltar),
+        },
     });
 }
 
@@ -1558,11 +1567,24 @@ function criarJanela() {
 
     janela.on("resize", posicionar);
     // Ao voltar para a janela, o Electron põe o teclado nas abas dele: devolve ao navegador encaixado.
-    janela.on("focus", () => setTimeout(() => abas.get(config.ativa)?.encaixe?.focar(), 0));
+    janela.on("focus", () =>
+        setTimeout(() => {
+            const ativa = abas.get(config.ativa);
+            if (ativa?.encaixe) return ativa.encaixe.focar();
+            // Escondido enquanto a janela estava sem foco, o Google Chat pode ter ficado com o teclado.
+            for (const aba of abas.values()) aba.encaixe?.liberarTeclado();
+            (ativa?.view ?? caixa).webContents.focus();
+        }, 0),
+    );
     // Ao passar para um monitor com outra escala, a área em pixels físicos muda.
     janela.on("moved", posicionar);
     janela.on("focus", () => janela.flashFrame(false));
-    janela.on("blur", () => setTimeout(voltarParaTodasSeSaiu, 400));
+    // Volta para Todas depois do tempo sem foco escolhido nas configurações; voltar à janela antes cancela.
+    janela.on("blur", () => {
+        clearTimeout(esperaParaVoltar);
+        esperaParaVoltar = setTimeout(voltarParaTodasSeSaiu, Math.max(400, config.segundosParaVoltar * 1000));
+    });
+    janela.on("focus", () => clearTimeout(esperaParaVoltar));
     // Fechar só esconde: o programa segue na bandeja recebendo as notificações.
     janela.on("close", (evento) => {
         if (saindo) return;
@@ -1575,6 +1597,8 @@ function criarJanela() {
  * A pessoa foi para outro programa: a janela volta para Todas. Diálogos do próprio programa (renomear, Configurações,
  * escolher imagem) e o navegador encaixado do Google Chat, com os menus dele, contam como a mesma janela.
  */
+let esperaParaVoltar;
+
 function voltarParaTodasSeSaiu() {
     if (!config.voltarParaTodas || saindo || config.ativa === TODAS || config.ativa === CONVERSAS || janela.isFocused()) return;
     const pid = processoEmPrimeiroPlano();
@@ -1627,8 +1651,9 @@ ipcMain.on("reordenar", (evento, ids) => {
 ipcMain.on("adicionar", (evento) => daBarra(evento) && menuAdicionar());
 ipcMain.on("configuracoes", (evento) => daBarra(evento) && abrirConfiguracoes());
 ipcMain.on("configurar", (evento, opcoes) => {
-    if (evento.sender !== janelaConfiguracoes?.webContents || typeof opcoes?.voltarParaTodas !== "boolean") return;
-    config.voltarParaTodas = opcoes.voltarParaTodas;
+    if (evento.sender !== janelaConfiguracoes?.webContents || !opcoes) return;
+    if (typeof opcoes.voltarParaTodas === "boolean") config.voltarParaTodas = opcoes.voltarParaTodas;
+    if (segundosValidos(opcoes.segundosParaVoltar)) config.segundosParaVoltar = opcoes.segundosParaVoltar;
     salvarConfig();
 });
 const daCaixa = (evento) => evento.sender === caixa?.webContents;

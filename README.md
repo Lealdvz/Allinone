@@ -14,7 +14,7 @@ Cada serviço (WhatsApp, Telegram, Instagram e Messenger) abre a versão web ofi
 o de sempre (no WhatsApp, ler o QR code) e fica guardado só neste computador. O Signal fica de fora porque
 não tem versão web.
 A engrenagem, no pé da barra lateral (ou **Configurações…**, no ícone da bandeja), abre as configurações e mostra
-a versão e o desenvolvedor: Ivonei Schmitz, © 2026, todos os direitos reservados.
+o nome do aplicativo, a versão e o ano.
 Discord, Slack e Microsoft Teams também abrem em aba, mas não vêm na primeira abertura: adicione pelo botão
 **+**. O Teams abre o endereço de conta corporativa ou de estudante (teams.microsoft.com); no Slack, o login
 por e-mail funciona, mas "Entrar com o Google" esbarra no mesmo bloqueio do Google a navegadores embutidos.
@@ -93,7 +93,9 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
 
   Ao sair da janela para outro programa, ela volta sozinha para Todas, e você encontra as mensagens novas ao
   voltar. Diálogos do próprio programa e os menus do Google Chat não contam como sair. Para desligar, desmarque
-  **Voltar para Todas as mensagens automaticamente** nas configurações (a engrenagem).
+  **Voltar para Todas as mensagens automaticamente** nas configurações (a engrenagem). Ali também se escolhe
+  quantos segundos a janela espera sem foco antes de voltar (0 = na hora, até 3600); voltar à janela antes disso
+  cancela.
 
   Para não perder o que chega com o computador ligado, marque **Iniciar com o Windows** no menu do ícone da
   bandeja: o programa abre escondido na bandeja ao entrar no Windows.

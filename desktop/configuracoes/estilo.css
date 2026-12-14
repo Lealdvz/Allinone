@@ -11,6 +11,13 @@ section { border: 1px solid var(--borda); border-radius: 10px; padding: 12px 14p
 .opcao input { margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--destaque); cursor: pointer; flex: none; }
 .opcao span { display: flex; flex-direction: column; gap: 3px; }
 small { color: var(--suave); font-size: 12px; line-height: 1.4; }
+.espera { display: flex; align-items: center; gap: 6px; margin: 10px 0 0 26px; white-space: nowrap; }
+.espera input {
+    width: 64px; padding: 4px 6px; border: 1px solid var(--borda); border-radius: 6px;
+    background: transparent; color: inherit; font: inherit; text-align: right;
+}
+.espera input:disabled { opacity: .5; }
+.espera:has(input:disabled) { color: var(--suave); }
 .sobre { display: flex; gap: 12px; align-items: center; }
 .sobre p { margin: 3px 0 0; }
 .suave { color: var(--suave); font-size: 12px; }
