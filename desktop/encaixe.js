@@ -61,15 +61,19 @@ function tituloDa(janela) {
     return tamanho > 0 ? texto.toString("utf16le", 0, tamanho * 2) : "";
 }
 
-/** Janela principal (visível e com título) que o processo do navegador abriu. */
+/**
+ * Janela principal que o processo do navegador abriu: visível e do tamanho de uma janela (não as pequenas de apoio).
+ * Não espera o título: ela é pega assim que aparece, para o ícone dela não ficar na barra de tarefas do Windows.
+ */
 function janelaDoProcesso(pid) {
     const w = api();
     for (let janela = 0; ; ) {
         janela = w.FindWindowExW(0, janela, "Chrome_WidgetWin_1", null);
         if (!janela) return 0;
         const dono = [0];
-        if (w.GetWindowThreadProcessId(janela, dono) && dono[0] === pid && w.IsWindowVisible(janela) && tituloDa(janela))
-            return janela;
+        if (!w.GetWindowThreadProcessId(janela, dono) || dono[0] !== pid || !w.IsWindowVisible(janela)) continue;
+        const r = retangulo(janela);
+        if (tituloDa(janela) || (r && r[2] - r[0] >= 200 && r[3] - r[1] >= 150)) return janela;
     }
 }
 
@@ -175,7 +179,8 @@ class Encaixe {
         const janela = janelaDoProcesso(processo.pid);
         if (!janela) {
             if (Date.now() - inicio > 30_000) return this.opcoes.aoFalhar("A janela do navegador não apareceu.");
-            setTimeout(() => this.procurarJanela(processo, inicio), 300);
+            // Bem rápido no começo: enquanto não é encaixada, a janela aparece na barra de tarefas.
+            setTimeout(() => this.procurarJanela(processo, inicio), Date.now() - inicio < 15_000 ? 50 : 300);
             return;
         }
         this.encaixar(janela);
