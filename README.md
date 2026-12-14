@@ -14,7 +14,7 @@ Cada serviço (WhatsApp, Telegram, Instagram e Messenger) abre a versão web ofi
 o de sempre (no WhatsApp, ler o QR code) e fica guardado só neste computador. O Signal fica de fora porque
 não tem versão web.
 A engrenagem, no pé da barra lateral (ou **Configurações…**, no ícone da bandeja), abre as configurações e mostra
-a versão e o desenvolvedor: Ivonei Schmitz, © 2026, todos os direitos reservados.
+o nome do aplicativo, a versão e o ano.
 Discord, Slack e Microsoft Teams também abrem em aba, mas não vêm na primeira abertura: adicione pelo botão
 **+**. O Teams abre o endereço de conta corporativa ou de estudante (teams.microsoft.com); no Slack, o login
 por e-mail funciona, mas "Entrar com o Google" esbarra no mesmo bloqueio do Google a navegadores embutidos.
@@ -34,7 +34,7 @@ cada notificação das páginas do Chat e libera as notificações para elas. Os
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.
 
-- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.15.1.exe`. O Windows
+- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.15.2.exe`. O Windows
   pode avisar que o editor é desconhecido, porque o instalador não tem assinatura digital.
 - **Todas as mensagens (☰):** uma caixa de entrada única. Cada mensagem nova aparece com o selo e a cor
   do serviço de onde veio (WA, TG, IG, FB, GC), e dá para filtrar por serviço. Clicar numa mensagem abre a aba do

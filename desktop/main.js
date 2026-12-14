@@ -612,7 +612,7 @@ function abrirConfiguracoes() {
         modal: true,
         useContentSize: true,
         width: 470,
-        height: 353,
+        height: 333,
         resizable: false,
         minimizable: false,
         maximizable: false,
