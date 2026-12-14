@@ -207,16 +207,24 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
         for (const linha of [...linhasWhatsApp].slice(-limite)) {
             // A mensagem: o identificador dela começa com true_ (minha) ou false_ (recebida). As classes
             // message-in/message-out são das versões antigas do WhatsApp Web; data-pre-plain-text, das mensagens de texto.
-            const comId = linha.querySelector('[data-id^="true_"], [data-id^="false_"]');
+            const SELETOR_ID = '[data-id^="true_"], [data-id^="false_"]';
+            const comId = linha.querySelector(SELETOR_ID) ?? linha.closest(SELETOR_ID);
             const bolha = comId ?? linha.querySelector(".message-in, .message-out") ?? linha.querySelector("[data-pre-plain-text]")?.parentElement;
             if (!bolha) {
                 const texto = limpar(linha.innerText);
                 if (texto && texto.length < 60) mensagens.push({ separador: texto });
                 continue;
             }
-            const minha = comId
-                ? comId.getAttribute("data-id").startsWith("true_")
-                : Boolean(linha.querySelector(".message-out"));
+            // Minha: o identificador (true_), a classe antiga, os tiques de envio e leitura (só aparecem no que eu
+            // mandei) ou, sem nada disso, o balão mais perto da direita da conversa.
+            const tiques = linha.querySelector('[data-icon^="msg-check"], [data-icon^="msg-dblcheck"], [data-icon^="msg-time"], [data-icon*="status-check"], [data-icon*="status-dblcheck"]');
+            const caixaBolha = (linha.querySelector("[data-pre-plain-text]") ?? bolha).getBoundingClientRect();
+            const caixaConversa = principal.getBoundingClientRect();
+            const maisADireita = caixaBolha.width > 0 && caixaBolha.left - caixaConversa.left > caixaConversa.right - caixaBolha.right;
+            const minha = comId?.getAttribute("data-id").startsWith("true_") ||
+                Boolean(linha.querySelector(".message-out")) ||
+                Boolean(tiques) ||
+                (!comId && !linha.querySelector(".message-in") && maisADireita);
             const cabeca = bolha.querySelector("[data-pre-plain-text]");
             const pre = /^\\[([^\\]]*)\\]\\s*(.*?):\\s*$/.exec(cabeca?.getAttribute("data-pre-plain-text") ?? "");
             const trechos = [...(cabeca ?? bolha).querySelectorAll("span.selectable-text")].filter(
