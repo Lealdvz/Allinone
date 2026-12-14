@@ -34,7 +34,7 @@ cada notificação das páginas do Chat e libera as notificações para elas. Os
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.
 
-- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.16.0.exe`. O Windows
+- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.16.1.exe`. O Windows
   pode avisar que o editor é desconhecido, porque o instalador não tem assinatura digital.
 - **Conversas (balão, abaixo do ☰):** o WhatsApp (todas as contas) e o Google Chat numa tela só, como se fossem
   um aplicativo.
@@ -44,11 +44,12 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
   - **Ler e responder:** clicar abre a conversa ali mesmo, sem trocar de aba. O programa abre a conversa na aba
     do serviço, por trás, lê as mensagens a cada 2 segundos e responde pela mesma conta. Enter envia, e
     Shift+Enter quebra a linha.
-  - **Ordem:** primeiro as conversas importantes, depois o WhatsApp empresarial, o Google Chat e, por último, o
-    WhatsApp particular. Dentro de cada grupo, a mais recente vem primeiro.
+  - **Ordem:** primeiro as conversas importantes. Logo abaixo, as conversas com mensagem nova, a mais recente
+    primeiro, de qualquer conta; a conversa silenciada no WhatsApp não sobe. Depois, o WhatsApp empresarial, o
+    Google Chat e, por último, o WhatsApp particular, cada grupo com a mais recente primeiro.
   - **Importantes:** a estrela (☆), que aparece ao passar o mouse na conversa ou no topo dela, marca a conversa
-    como importante. Ela fica sempre no topo da lista, mesmo sem mensagem nova. As importantes também seguem a
-    ordem empresarial antes de particular. A marcação fica guardada em `contas.json`.
+    como importante. Ela fica sempre no topo da lista, mesmo sem mensagem nova. Entre as importantes, as com mensagem
+    nova vêm antes. A marcação fica guardada em `contas.json`.
   - **Menções:** num grupo, digitar `@` abre a lista das pessoas; escolha com as setas e Enter (ou Tab) ou com o
     mouse. A menção chega de verdade no WhatsApp.
   - **Imagens:** cole uma imagem (Ctrl+V) na caixa de digitar; escreva a legenda, se quiser, e envie.
