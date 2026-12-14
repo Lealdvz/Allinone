@@ -617,12 +617,24 @@ async function abrirConversa(aba, nomePedido, limite) {
             const estado = await pagina.avaliar("JSON.stringify({ largura: innerWidth, altura: innerHeight, estado: document.visibilityState, texto: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 160) })");
             throw new Error(`Não achei a conversa "${nome}" na lista de "${aba.conta.nome}". (página: ${estado})`);
         }
-        await pagina.comEntrada((enviar) => clicar(enviar, ponto)).catch(() => undefined);
-        for (let i = 0; i < 24 && !tela?.confere; i++) {
-            await pausa(i < 12 ? 150 : 300);
-            // O clique de verdade não chegou (página escondida, como o Google Chat no Edge): clica pela página.
-            if (i === 4) await pagina.avaliar(`${CLICAR_PELA_PAGINA}(${ponto.x}, ${ponto.y})`);
-            tela = await lerConversaAberta(pagina, nome, limite);
+        // A lista se reordena quando chega mensagem: a posição achada há pouco pode já ser de outra conversa. Por
+        // isso a posição é procurada de novo logo antes de cada clique, e, se abriu outra conversa, tenta de novo.
+        const acharDeNovo = async () =>
+            (pesquisou ? null : await pagina.avaliar(`${ACHAR_CONVERSA}(${JSON.stringify(nome)}, false)`)) ?? ponto;
+        for (let tentativa = 0; tentativa < 3 && !tela?.confere; tentativa++) {
+            if (tentativa > 0) ponto = await acharDeNovo();
+            await pagina.comEntrada((enviar) => clicar(enviar, ponto)).catch(() => undefined);
+            for (let i = 0; i < 24 && !tela?.confere; i++) {
+                await pausa(i < 12 ? 150 : 300);
+                // O clique de verdade não chegou (página escondida, como o Google Chat no Edge): clica pela página.
+                if (i === 4) {
+                    ponto = await acharDeNovo();
+                    await pagina.avaliar(`${CLICAR_PELA_PAGINA}(${ponto.x}, ${ponto.y})`);
+                }
+                tela = await lerConversaAberta(pagina, nome, limite);
+                // Abriu outra conversa: não adianta esperar, clica de novo na posição atual.
+                if (!tela?.confere && tela?.titulo && i >= 8) break;
+            }
         }
         if (pesquisou) await limparPesquisa(pagina);
     }
