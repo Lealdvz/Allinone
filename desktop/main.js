@@ -2,7 +2,7 @@ const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, Tray, clipboard, 
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { ACHAR_CONVERSA, ACHAR_PESQUISA, PRIMEIRO_RESULTADO, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, MAIS_REACOES, ROLAR_SELETOR, TOCAR_AUDIO, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
+const { ACHAR_CONVERSA, ACHAR_PESQUISA, PRIMEIRO_RESULTADO, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, MAIS_REACOES, ROLAR_SELETOR, TOCAR_AUDIO, LER_CONVERSAS, LER_LISTA_INTEIRA, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
 const { Encaixe, processoEmPrimeiroPlano } = require("./encaixe");
 const { PonteMcp } = require("./ponte-mcp");
 const { TIPOS, naoLidasDoTitulo } = require("./servicos");
@@ -309,14 +309,15 @@ function atualizarNaoLidas(aba, naoLidas) {
  */
 function sincronizarComLista(aba, leitura) {
     if (!leitura || !Array.isArray(leitura.conversas)) return;
-    const conversas = leitura.conversas.slice(0, 80).map((c) => ({
+    const conversas = leitura.conversas.slice(0, LIMITE_LISTA_INTEIRA).map((c) => ({
         nome: textoLimitado(c?.nome, 200),
         previa: textoLimitado(c?.previa, 2000),
         naoLidas: Math.max(0, Math.min(9999, Number.parseInt(c?.naoLidas, 10) || 0)),
         silenciada: c?.silenciada === true,
+        hora: textoLimitado(c?.hora, 40),
     }));
     aba.leitura = { quando: Date.now(), conversas: conversas.length, comNaoLidas: conversas.filter((c) => c.naoLidas).length };
-    guardarListaDaTelaUnica(aba, conversas);
+    guardarListaDaTelaUnica(aba, conversas, leitura.inteira === true);
     const limite = Date.now() - CARENCIA;
     let mudou = false;
     for (const { nome, previa, naoLidas, silenciada } of conversas) {
@@ -355,8 +356,24 @@ function sincronizarComLista(aba, leitura) {
     enviarEstado();
 }
 
-const lerLista = (aba) =>
-    aba.encaixe ? aba.encaixe.lerConversas() : aba.view?.webContents.executeJavaScript(LER_CONVERSAS).catch(() => null);
+/** Com limite, a lista inteira (rolando a lista da aba por trás); sem, só o que a aba mostra agora. */
+const lerLista = (aba, limite) =>
+    aba.encaixe
+        ? aba.encaixe.lerConversas(limite)
+        : aba.view?.webContents.executeJavaScript(limite ? `${LER_LISTA_INTEIRA}(${limite})` : LER_CONVERSAS).catch(() => null);
+
+/**
+ * A tela única mostra a lista inteira de cada serviço, inclusive o que chegou com o programa fechado. A leitura de
+ * 20 s só vê o alto da lista; a inteira rola a lista da aba, por isso roda ao abrir e a cada 10 minutos, e nunca
+ * com a aba na frente da pessoa, para a lista não correr sob o mouse.
+ */
+const LIMITE_LISTA_INTEIRA = 200;
+const INTERVALO_LISTA_INTEIRA = 10 * 60_000;
+function hojeLeListaInteira(aba) {
+    if (!daTelaUnica(aba) || (aba.listaInteiraEm && Date.now() - aba.listaInteiraEm < INTERVALO_LISTA_INTEIRA)) return false;
+    const naFrente = config.ativa === aba.conta.id && janela?.isVisible() && !janela.isMinimized();
+    return !naFrente;
+}
 
 /** @param {(aba: object) => boolean} [filtro] só as abas que passarem (a tela única lê as dela mais vezes). */
 function lerListas(filtro = () => true) {
@@ -366,8 +383,12 @@ function lerListas(filtro = () => true) {
         // Uma leitura por vez em cada aba, e nunca no meio de um clique da tela única ou do Claude.
         if (aba.lendoLista) continue;
         aba.lendoLista = true;
-        void naFila(aba, () => lerLista(aba))
-            .then((resultado) => abas.get(aba.conta.id) === aba && sincronizarComLista(aba, resultado))
+        const inteira = hojeLeListaInteira(aba);
+        void naFila(aba, () => lerLista(aba, inteira ? LIMITE_LISTA_INTEIRA : 0))
+            .then((resultado) => {
+                if (inteira && resultado?.inteira) aba.listaInteiraEm = Date.now();
+                if (abas.get(aba.conta.id) === aba) sincronizarComLista(aba, resultado);
+            })
             .finally(() => (aba.lendoLista = false));
     }
 }
@@ -880,8 +901,6 @@ const CONVERSAS = "conversas";
 const TIPOS_DA_TELA_UNICA = new Set(["whatsapp", "googlechat"]);
 const daTelaUnica = (aba) => TIPOS_DA_TELA_UNICA.has(aba.conta.tipo);
 const UM_DIA = 24 * 60 * 60 * 1000;
-/** Quanto tempo a conversa fica na lista depois da última novidade ou de a pessoa abrir. */
-const PERMANENCIA = 12 * 60 * 60 * 1000;
 
 /**
  * Com a tela única na frente, as abas dela ficam visíveis por baixo, cobertas: página escondida não recebe clique
@@ -913,8 +932,33 @@ function etiquetaDa(conta) {
     return { texto: conta.nome, tipo: "sem-uso" };
 }
 
-/** Guarda a lista lida do serviço e nota o que mudou nela, para ordenar a tela única pela novidade. */
-function guardarListaDaTelaUnica(aba, conversas) {
+/**
+ * A hora que a lista do serviço mostra ("10:46", "Ontem", "sexta-feira", "12/12/2026") em milissegundos. A posição
+ * na lista desempata as do mesmo dia: a lista já vem da mais recente para a mais antiga.
+ */
+function horaDaLista(texto, posicao) {
+    const t = (texto ?? "").trim().toLocaleLowerCase();
+    const dia = new Date();
+    dia.setHours(23, 59, 0, 0);
+    let achado = /^(\d{1,2}):(\d{2})/.exec(t);
+    if (achado) return new Date().setHours(Number(achado[1]), Number(achado[2]), 0, 0) - posicao;
+    if (/^(ontem|yesterday)$/.test(t)) return dia.getTime() - UM_DIA - posicao * 1000;
+    if (/^anteontem$/.test(t)) return dia.getTime() - 2 * UM_DIA - posicao * 1000;
+    const semana = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"].findIndex((d) => t.startsWith(d) || (d === "sáb" && t.startsWith("sab")));
+    if (semana >= 0) return dia.getTime() - (((dia.getDay() - semana + 7) % 7) || 7) * UM_DIA - posicao * 1000;
+    achado = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/.exec(t);
+    if (achado) {
+        const ano = achado[3] ? (achado[3].length === 2 ? 2000 + Number(achado[3]) : Number(achado[3])) : dia.getFullYear();
+        return new Date(ano, Number(achado[2]) - 1, Number(achado[1]), 23, 59).getTime() - posicao * 1000;
+    }
+    return null;
+}
+
+/**
+ * Guarda a lista lida do serviço e nota o que mudou nela, para ordenar a tela única pela novidade. A leitura de
+ * 20 s só traz o alto da lista: o resto da última leitura inteira fica, abaixo dele.
+ */
+function guardarListaDaTelaUnica(aba, conversas, inteira) {
     if (!daTelaUnica(aba)) return;
     const antes = new Map((aba.conversas ?? []).map((c) => [normalizar(c.nome), c]));
     const agora = Date.now();
@@ -922,13 +966,20 @@ function guardarListaDaTelaUnica(aba, conversas) {
         if (!c.nome) return;
         const chave = chaveDaConversa(aba.conta.id, c.nome);
         const anterior = antes.get(normalizar(c.nome));
-        // Primeira leitura: a ordem da lista do serviço vale como ordem de novidade.
-        if (!atividade.has(chave)) atividade.set(chave, aba.conversas ? agora : agora - posicao * 60_000);
-        else if (anterior && (c.naoLidas > anterior.naoLidas || (c.previa && c.previa !== anterior.previa))) atividade.set(chave, agora);
+        // Vista pela primeira vez: vale a hora que a lista mostra. Se não der para ler a hora, a posição na lista;
+        // e uma conversa que aparece no alto depois da primeira leitura acabou de chegar.
+        if (!atividade.has(chave)) {
+            const primeira = !aba.conversas || inteira;
+            atividade.set(chave, (primeira && horaDaLista(c.hora, posicao)) || (primeira ? agora - posicao * 60_000 : agora));
+        } else if (anterior && (c.naoLidas > anterior.naoLidas || (c.previa && c.previa !== anterior.previa))) atividade.set(chave, agora);
         // Lida no celular ou na própria aba: o desconto de "vista aqui" não vale mais.
         if (!c.naoLidas) vistas.delete(chave);
     });
-    aba.conversas = conversas;
+    if (inteira || !aba.conversas) aba.conversas = conversas;
+    else {
+        const noAlto = new Set(conversas.map((c) => normalizar(c.nome)));
+        aba.conversas = [...conversas, ...aba.conversas.filter((c) => !noAlto.has(normalizar(c.nome)))].slice(0, LIMITE_LISTA_INTEIRA);
+    }
     enviarListaUnificada();
 }
 
@@ -959,11 +1010,8 @@ function listaUnificada() {
             const chave = chaveDaConversa(conta.id, c.nome);
             vistosNaLista.add(normalizar(c.nome));
             const naoLidas = Math.max(0, c.naoLidas - (vistas.get(chave) ?? 0));
-            const ehAberta = aberta?.conta === conta.id && normalizar(aberta.nome) === normalizar(c.nome);
-            const recente = Math.max(atividade.get(chave) ?? 0, abertasAqui.get(chave) ?? 0) > agora - PERMANENCIA;
-            const avisou = daConta.some((m) => m.quando > agora - UM_DIA && normalizar(m.titulo) === normalizar(c.nome));
             const importante = config.importantes.includes(chave);
-            if (!naoLidas && !ehAberta && !importante && !(recente && (avisou || abertasAqui.has(chave)))) continue;
+            // A lista inteira do serviço, como no WhatsApp: lidas ou não, com o programa aberto ou fechado.
             itens.push({ ...base, nome: c.nome, previa: c.previa, naoLidas, silenciada: c.silenciada, quando: atividade.get(chave) ?? 0, foto: fotoDe(c.nome), importante });
         }
         // Mensagem que chegou por notificação de conversa que a lista do serviço ainda não mostrou.
