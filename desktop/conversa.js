@@ -252,9 +252,15 @@ const LER_LISTA_INTEIRA = `(async (limite) => {
 // No WhatsApp, cada mensagem traz autor, hora, se é minha, e foto, áudio ou arquivo vira um aviso; os separadores
 // de data viram { separador }. Nos outros serviços vem o texto da área da conversa, linha a linha.
 const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
-    const normalizar = (texto) => (texto ?? "").replace(/\\s+/g, " ").trim().toLocaleLowerCase();
+    // Como em ACHAR_CONVERSA: sem o seletor de variação do emoji e as marcas invisíveis, que vêm ou não conforme a
+    // fonte; e, se ainda não bater, só letras e números, porque o cabeçalho desenha o emoji como imagem.
+    const normalizar = (texto) =>
+        (texto ?? "").normalize("NFC").replace(/[\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\ufe0e\\ufe0f]/g, "")
+            .replace(/\\s+/g, " ").trim().toLocaleLowerCase();
+    const base = (texto) => normalizar(texto).replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
     const limpar = (texto) => (texto ?? "").replace(/[ \\t]+/g, " ").replace(/\\n{3,}/g, "\\n\\n").trim();
     const alvo = normalizar(nome);
+    const alvoBase = base(nome);
     if (!innerWidth || !innerHeight) return null;
     const direita = innerWidth * 0.25;
     const documentos = [{ doc: document, dx: 0, dy: 0 }];
@@ -285,7 +291,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
             if (!visivel(r) || r.left < direita || r.top > 170) continue;
             const texto = normalizar(el.getAttribute("title")) || normalizar(el.textContent);
             if (!texto || texto.length > 200) continue;
-            if (texto === alvo) { confere = true; titulo = limpar(el.getAttribute("title") || el.textContent); break; }
+            if (texto === alvo || (alvoBase && base(texto) === alvoBase)) { confere = true; titulo = limpar(el.getAttribute("title") || el.textContent); break; }
             if (!titulo && el.closest("header")) titulo = limpar(el.getAttribute("title") || el.textContent);
         }
         if (confere) break;
