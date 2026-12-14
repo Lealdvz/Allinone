@@ -77,11 +77,25 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 .bolha .citada { margin-bottom: 4px; padding: 4px 8px; border-left: 4px solid var(--verde); border-radius: 4px; background: rgba(0, 0, 0, .05); color: var(--discreto); font-size: 13px; }
 .bolha .rodape-bolha { float: right; margin: 6px 0 -2px 10px; color: var(--discreto); font-size: 11px; }
 .bolha.linha { max-width: 80%; }
+.bolha .autor .numero { float: right; margin-left: 16px; color: var(--discreto); font-weight: 400; font-size: 12px; }
+.bolha.com-reacoes { margin-bottom: 14px; }
+.bolha .reacoes { position: absolute; left: 8px; bottom: -14px; padding: 1px 6px; border-radius: 10px; background: var(--lado); box-shadow: 0 1px 2px rgba(11, 20, 26, .2); font-size: 13px; white-space: nowrap; }
 .bolha.pendente { opacity: .7; }
 .bolha.falhou { outline: 1px solid #d93025; }
 .bolha .estado { color: var(--discreto); }
 .bolha.falhou .estado { color: #d93025; }
 
+#conversa { position: relative; }
+.bolha a { color: #027eb5; text-decoration: underline; cursor: pointer; }
+#anexo { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--fundo); border-top: 1px solid var(--linha); }
+#anexo[hidden] { display: none; }
+#anexo img { max-height: 120px; max-width: 200px; border-radius: 8px; object-fit: contain; background: var(--lado); }
+#anexo button { margin-left: auto; border: 0; background: transparent; color: var(--discreto); font-size: 18px; }
+#mencoes { position: absolute; left: 16px; bottom: 64px; z-index: 5; width: 320px; max-height: 260px; overflow: auto; margin: 0; padding: 4px 0; list-style: none; background: var(--lado); border-radius: 8px; box-shadow: 0 2px 12px rgba(0, 0, 0, .2); }
+#mencoes[hidden] { display: none; }
+#mencoes li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; }
+#mencoes li.ligada, #mencoes li:hover { background: var(--hover); }
+#mencoes .foto { width: 32px; height: 32px; font-size: 13px; }
 #rodape { display: flex; align-items: flex-end; gap: 8px; padding: 8px 16px; background: var(--fundo); }
 #texto { flex: 1; max-height: 140px; padding: 10px 12px; border: 0; border-radius: 8px; resize: none; background: var(--lado); color: var(--texto); font: inherit; line-height: 20px; outline: none; }
 #enviar { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--discreto); display: grid; place-items: center; }
@@ -94,3 +108,11 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 .estrela.ligada { color: #f5b301; }
 #cabeca .estrela { font-size: 20px; padding: 4px 8px; }
 .item.importante { box-shadow: inset 3px 0 0 #f5b301; }
+
+/* Nome de quem escreveu no grupo: clicável, abre o menu da pessoa (como no WhatsApp). */
+.bolha .autor { cursor: pointer; }
+.bolha .autor:hover { text-decoration: underline; }
+#menu-pessoa { position: fixed; z-index: 10; min-width: 220px; padding: 6px 0; background: var(--lado); border-radius: 8px; box-shadow: 0 2px 12px rgba(0, 0, 0, .25); }
+#menu-pessoa[hidden] { display: none; }
+#menu-pessoa button { display: block; width: 100%; padding: 9px 16px; border: 0; background: transparent; color: var(--texto); font: inherit; text-align: left; }
+#menu-pessoa button:hover, #menu-pessoa button:focus { background: var(--hover); outline: none; }

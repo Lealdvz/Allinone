@@ -49,6 +49,14 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
   - **Importantes:** a estrela (☆), que aparece ao passar o mouse na conversa ou no topo dela, marca a conversa
     como importante. Ela fica sempre no topo da lista, mesmo sem mensagem nova. As importantes também seguem a
     ordem empresarial antes de particular. A marcação fica guardada em `contas.json`.
+  - **Menções:** num grupo, digitar `@` abre a lista das pessoas; escolha com as setas e Enter (ou Tab) ou com o
+    mouse. A menção chega de verdade no WhatsApp.
+  - **Imagens:** cole uma imagem (Ctrl+V) na caixa de digitar; escreva a legenda, se quiser, e envie.
+  - **Links:** abrem no navegador padrão do Windows. No Google Chat, um link que abriria uma janela nova do Edge
+    também vai para o navegador padrão.
+  - **Pessoas do grupo:** clique no nome de quem escreveu para Conversar com a pessoa (abre a conversa direta ali
+    mesmo), Mencionar ou Copiar o número. Quem não está nos seus contatos aparece como no WhatsApp: "~ Nome" e o
+    número. Emojis e reações (👍 2) aparecem como no original.
   - **Filtros e busca:** Tudo, Não lidas, Empresarial, Particular, Google Chat e uma busca por nome.
   - **Mídia:** foto, áudio, vídeo e documento aparecem como aviso. **Abrir no app** abre a aba do serviço já
     naquela conversa.

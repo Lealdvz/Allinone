@@ -154,6 +154,7 @@ class Encaixe {
                 this.opcoes.aoNotificar(dados);
             },
             aoClicar: this.opcoes.aoClicar,
+            aoAbrirLink: this.opcoes.aoAbrirLink,
         });
         // Sem o canal o serviço funciona igual na aba; só as mensagens não entram em "Todas".
         this.canal.iniciar().catch(() => {});

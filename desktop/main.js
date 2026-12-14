@@ -1,4 +1,4 @@
-const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, Tray, dialog, ipcMain, nativeImage, screen, session, shell } = require("electron");
+const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, screen, session, shell } = require("electron");
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -506,8 +506,8 @@ async function abrirConversa(aba, nome, limite) {
         const ponto = await acharComEspera(() => pagina.avaliar(`${ACHAR_CONVERSA}(${JSON.stringify(nome)})`));
         if (!ponto) throw new Error(`Não achei a conversa "${nome}" na lista de "${aba.conta.nome}".`);
         await pagina.comEntrada((enviar) => clicar(enviar, ponto)).catch(() => undefined);
-        for (let i = 0; i < 12 && !tela?.confere; i++) {
-            await pausa(400);
+        for (let i = 0; i < 24 && !tela?.confere; i++) {
+            await pausa(i < 12 ? 150 : 300);
             // O clique de verdade não chegou (página escondida, como o Google Chat no Edge): clica pela página.
             if (i === 4) await pagina.avaliar(`${CLICAR_PELA_PAGINA}(${ponto.x}, ${ponto.y})`);
             tela = await lerConversaAberta(pagina, nome, limite);
@@ -519,18 +519,82 @@ async function abrirConversa(aba, nome, limite) {
     return tela;
 }
 
+/**
+ * Opção da lista de menção que o serviço abre ao digitar "@": o nome da pessoa, logo acima da caixa de digitar e
+ * fora das mensagens. Devolve o centro dela, ou null.
+ */
+const ACHAR_MENCAO = `((nome, cx, cy) => {
+    const normalizar = (t) => (t ?? "").replace(/\\s+/g, " ").trim().replace(/^~\\s*/, "").toLocaleLowerCase();
+    const alvo = normalizar(nome);
+    let melhor = null;
+    for (const el of document.querySelectorAll("span[title], div[title], span[dir]")) {
+        const texto = normalizar(el.getAttribute("title")) || normalizar(el.textContent);
+        if (texto !== alvo) continue;
+        if (el.closest('[data-id^="true_"], [data-id^="false_"], [data-pre-plain-text], header')) continue;
+        // Nome de autor dentro de uma linha de mensagem: não é a lista de menção.
+        if (el.closest('[role="row"]')?.querySelector('[data-pre-plain-text], [data-id]')) continue;
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height || r.bottom > cy + 4 || r.top < cy - 500 || r.left < innerWidth * 0.25) continue;
+        if (!melhor || r.bottom > melhor.bottom) melhor = r;
+    }
+    return melhor && { x: Math.round(melhor.left + Math.min(melhor.width, 120) / 2), y: Math.round(melhor.top + melhor.height / 2) };
+})`;
+
+/** Escreve o texto na caixa já focada: Shift+Enter nas quebras de linha. */
+async function escrever(enviar, texto) {
+    for (const [i, linha] of texto.split(/\r?\n/).entries()) {
+        if (i > 0) await tecla(enviar, { shift: true });
+        if (linha) await enviar("Input.insertText", { text: linha });
+    }
+}
+
+/**
+ * Escreve o texto com as menções de verdade: para cada "@Nome", digita "@" e o primeiro nome e escolhe a pessoa na
+ * lista do serviço. Sem achar a lista, o nome fica escrito por inteiro, como texto.
+ */
+async function escreverComMencoes(pagina, enviar, texto, mencoes, caixa) {
+    const nomes = [...new Set(mencoes)].filter(Boolean).sort((a, b) => b.length - a.length);
+    if (!nomes.length) return escrever(enviar, texto);
+    const escapar = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const MENCAO = new RegExp(`@(${nomes.map(escapar).join("|")})`, "g");
+    let inicio = 0;
+    let comerEspaco = false;
+    for (const achado of texto.matchAll(MENCAO)) {
+        let antes = texto.slice(inicio, achado.index);
+        if (comerEspaco) antes = antes.replace(/^ /, "");
+        await escrever(enviar, antes);
+        const nome = achado[1];
+        const semTil = nome.replace(/^~\s*/, "");
+        const primeiro = semTil.split(" ")[0];
+        await enviar("Input.insertText", { text: `@${primeiro}` });
+        let ponto = null;
+        for (let i = 0; i < 6 && !ponto; i++) {
+            await pausa(250);
+            ponto = await pagina.avaliar(`${ACHAR_MENCAO}(${JSON.stringify(nome)}, ${caixa.x}, ${caixa.y})`);
+        }
+        if (ponto) {
+            await clicar(enviar, ponto);
+            await pausa(250);
+            comerEspaco = true; // o serviço já põe o espaço depois da menção
+        } else {
+            await enviar("Input.insertText", { text: semTil.slice(primeiro.length) });
+            comerEspaco = false;
+        }
+        inicio = achado.index + achado[0].length;
+    }
+    let resto = texto.slice(inicio);
+    if (comerEspaco) resto = resto.replace(/^ /, "");
+    await escrever(enviar, resto);
+}
+
 /** Digita e envia na conversa aberta (tela de abrirConversa). Rode dentro de naFila. Diz se a mensagem apareceu. */
-async function digitarEEnviar(aba, nome, tela, texto) {
+async function digitarEEnviar(aba, nome, tela, texto, mencoes = []) {
     if (!tela.caixa) throw new Error(`Não achei a caixa de digitar na conversa "${tela.titulo}". Nada foi enviado.`);
     const pagina = paginaDa(aba);
     await pagina.comEntrada(async (enviar) => {
         await clicar(enviar, tela.caixa);
         await pausa(200);
-        const linhas = texto.split(/\r?\n/);
-        for (const [i, linha] of linhas.entries()) {
-            if (i > 0) await tecla(enviar, { shift: true });
-            if (linha) await enviar("Input.insertText", { text: linha });
-        }
+        await escreverComMencoes(pagina, enviar, texto, mencoes, tela.caixa);
         await pausa(300);
         await tecla(enviar);
     });
@@ -538,6 +602,81 @@ async function digitarEEnviar(aba, nome, tela, texto) {
     const depois = await lerConversaAberta(pagina, nome, 8);
     const ultima = normalizar(texto.split(/\r?\n/).at(-1));
     return Boolean(depois?.mensagens?.some((m) => normalizar(m.texto).includes(ultima)));
+}
+
+/** Sinais de que um anexo entrou: caixas de digitar (a da legenda) e imagens blob: na página e nos iframes. */
+const SINAIS_DE_ANEXO = `(() => {
+    const docs = [document];
+    for (const q of document.querySelectorAll("iframe")) {
+        try { if (q.contentDocument) docs.push(q.contentDocument); } catch {}
+    }
+    let caixas = 0, imagens = 0;
+    for (const d of docs) {
+        caixas += d.querySelectorAll('[contenteditable="true"]').length;
+        imagens += [...d.querySelectorAll("img")].filter((i) => i.src.startsWith("blob:") && i.getBoundingClientRect().width > 0).length;
+    }
+    return caixas * 1000 + imagens;
+})()`;
+
+/**
+ * Cola a imagem na caixa de digitar do ponto (x, y), como um Ctrl+V: um evento de colar com o arquivo. Desce para
+ * dentro do iframe quando a caixa está num (Google Chat).
+ */
+const COLAR_IMAGEM = `((base64, tipo, x, y) => {
+    let doc = document, px = x, py = y;
+    let alvo = doc.elementFromPoint(px, py);
+    if (alvo?.tagName === "IFRAME" && alvo.contentDocument) {
+        const r = alvo.getBoundingClientRect();
+        doc = alvo.contentDocument; px -= r.left; py -= r.top;
+        alvo = doc.elementFromPoint(px, py);
+    }
+    alvo = alvo?.closest('[contenteditable="true"], textarea') ?? doc.activeElement;
+    if (!alvo) return false;
+    const janela = doc.defaultView;
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const arquivo = new janela.File([bytes], "imagem." + (tipo.split("/")[1] || "png"), { type: tipo });
+    const dados = new janela.DataTransfer();
+    dados.items.add(arquivo);
+    alvo.focus();
+    alvo.dispatchEvent(new janela.ClipboardEvent("paste", { clipboardData: dados, bubbles: true, cancelable: true, composed: true }));
+    return true;
+})`;
+
+/** Cola a imagem na conversa aberta e envia, com a legenda. Rode dentro de naFila. Diz se a mensagem apareceu. */
+async function colarImagemEEnviar(aba, nome, tela, imagem, legenda, mencoes = []) {
+    if (!tela.caixa) throw new Error(`Não achei a caixa de digitar na conversa "${tela.titulo}". Nada foi enviado.`);
+    const [, tipo, base64] = /^data:(image\/[a-z+]+);base64,(.+)$/s.exec(imagem) ?? [];
+    if (!base64) throw new Error("Imagem inválida. Nada foi enviado.");
+    const pagina = paginaDa(aba);
+    await pagina.comEntrada((enviar) => clicar(enviar, tela.caixa));
+    await pausa(200);
+    const antes = await pagina.avaliar(SINAIS_DE_ANEXO);
+    const entrou = async () => {
+        for (let i = 0; i < 10; i++) {
+            await pausa(300);
+            if ((await pagina.avaliar(SINAIS_DE_ANEXO)) !== antes) return true;
+        }
+        return false;
+    };
+    await pagina.avaliar(`${COLAR_IMAGEM}(${JSON.stringify(base64)}, ${JSON.stringify(tipo)}, ${tela.caixa.x}, ${tela.caixa.y})`);
+    let colou = await entrou();
+    if (!colou && aba.view) {
+        // A página não aceitou o colar de mentira: cola de verdade, pela área de transferência.
+        clipboard.writeImage(nativeImage.createFromDataURL(imagem));
+        aba.view.webContents.paste();
+        colou = await entrou();
+    }
+    if (!colou) throw new Error("Não consegui colar a imagem na conversa. Nada foi enviado; use o botão Abrir no app.");
+    await pausa(600);
+    await pagina.comEntrada(async (enviar) => {
+        // A caixa da legenda já vem com o foco, na tela de prévia do anexo.
+        if (legenda) await escreverComMencoes(pagina, enviar, legenda, mencoes, tela.caixa);
+        await pausa(300);
+        await tecla(enviar);
+    });
+    await pausa(2500);
+    const depois = await lerConversaAberta(pagina, nome, 4);
+    return Boolean(depois?.mensagens?.at(-1)?.minha);
 }
 
 // ---------- operações do Claude (MCP) ----------
@@ -774,9 +913,18 @@ function abrirNaTelaUnica(contaId, nome) {
         }
     }
     if (mudou) salvarMensagens();
-    unificada.webContents.send("conversa", { ...cabecalhoDa(aba, nome), carregando: true, mensagens: [] });
+    const guardada = conversasLidas.get(chave);
+    unificada.webContents.send("conversa", guardada ?? { ...cabecalhoDa(aba, nome), carregando: true, mensagens: [] });
     enviarEstado();
     void atualizarConversaAberta();
+}
+
+/** Última leitura de cada conversa aberta na tela única: aparece na hora ao abrir de novo. */
+const conversasLidas = new Map();
+function guardarLeitura(chave, conteudo) {
+    conversasLidas.delete(chave);
+    conversasLidas.set(chave, conteudo);
+    if (conversasLidas.size > 60) conversasLidas.delete(conversasLidas.keys().next().value);
 }
 
 const cabecalhoDa = (aba, nome) => ({
@@ -793,17 +941,28 @@ const cabecalhoDa = (aba, nome) => ({
 async function atualizarConversaAberta() {
     const alvo = aberta;
     const aba = alvo && abas.get(alvo.conta);
-    if (!aba || aba.atualizandoTelaUnica) return;
+    if (!aba) return;
+    // Já lendo nesta aba (a releitura de 2 em 2 s, por exemplo): lê de novo assim que acabar, sem esperar a próxima
+    // rodada. Antes, o clique numa conversa nova era ignorado nesse caso e ela demorava a aparecer.
+    if (aba.atualizandoTelaUnica) {
+        aba.relerTelaUnica = true;
+        return;
+    }
     aba.atualizandoTelaUnica = true;
     let conteudo;
     try {
         const tela = await naFila(aba, () => abrirConversa(aba, alvo.nome, 60));
-        conteudo = { ...cabecalhoDa(aba, alvo.nome), mensagens: tela.mensagens, podeEnviar: Boolean(tela.caixa) };
+        conteudo = { ...cabecalhoDa(aba, alvo.nome), mensagens: tela.mensagens, participantes: tela.participantes ?? [], podeEnviar: Boolean(tela.caixa) };
     } catch (erro) {
         conteudo = { ...cabecalhoDa(aba, alvo.nome), mensagens: [], erro: erro instanceof Error ? erro.message : String(erro) };
     } finally {
         aba.atualizandoTelaUnica = false;
+        if (aba.relerTelaUnica) {
+            aba.relerTelaUnica = false;
+            setImmediate(() => void atualizarConversaAberta());
+        }
     }
+    if (!conteudo.erro) guardarLeitura(chaveDaConversa(alvo.conta, alvo.nome), conteudo);
     if (aberta !== alvo) return;
     const texto = JSON.stringify(conteudo);
     if (texto === ultimaConversaEnviada) return;
@@ -811,14 +970,53 @@ async function atualizarConversaAberta() {
     unificada.webContents.send("conversa", conteudo);
 }
 
-async function enviarNaTelaUnica({ id, conta, nome, texto }) {
+/**
+ * "Conversar com" a pessoa que escreveu no grupo: abre a conversa direta dela na tela única. Com a conversa na
+ * lista, abre como as outras; sem ela, abre pelo número (o WhatsApp Web recarrega já na conversa nova).
+ */
+async function conversarCom(contaId, { nome, numero }) {
+    const aba = abas.get(contaId);
+    if (!aba || !daTelaUnica(aba)) return;
+    const semTil = normalizar(nome.replace(/^~\s*/, ""));
+    const naLista = aba.conversas?.find((c) => normalizar(c.nome) === normalizar(nome) || normalizar(c.nome) === semTil);
+    const avisar = (nomeAberto) => unificada.webContents.send("abrir-aqui", { conta: contaId, nome: nomeAberto });
+    if (naLista) {
+        avisar(naLista.nome);
+        return abrirNaTelaUnica(contaId, naLista.nome);
+    }
+    const digitos = (numero ?? "").replace(/\D/g, "");
+    const erro = (texto) => unificada.webContents.send("conversa", { ...cabecalhoDa(aba, nome), mensagens: [], erro: texto });
+    if (!aba.view || digitos.length < 8 || digitos.length > 15) {
+        return erro(`Não achei a conversa com ${nome} nem o número dela. Abra pelo app (botão Abrir no app).`);
+    }
+    try {
+        const titulo = await naFila(aba, async () => {
+            await aba.view.webContents.loadURL(`https://web.whatsapp.com/send?phone=${digitos}`);
+            const pagina = paginaDa(aba);
+            for (let i = 0; i < 60; i++) {
+                await pausa(500);
+                const tela = await lerConversaAberta(pagina, "", 3);
+                if (tela?.caixa && tela.titulo) return tela.titulo;
+            }
+            return null;
+        });
+        if (!titulo) return erro(`O WhatsApp não abriu a conversa com ${nome}. Tente pelo app (botão Abrir no app).`);
+        avisar(titulo);
+        abrirNaTelaUnica(contaId, titulo);
+    } catch (falha) {
+        erro(falha instanceof Error ? falha.message : String(falha));
+    }
+}
+
+async function enviarNaTelaUnica({ id, conta, nome, texto, mencoes = [], imagem }) {
     const aba = abas.get(conta);
     const responder = (dados) => unificada.webContents.send("envio", { id, ...dados });
     if (!aba || !daTelaUnica(aba)) return responder({ ok: false, erro: "Conta não encontrada." });
     try {
         const apareceu = await naFila(aba, async () => {
             const tela = await abrirConversa(aba, nome, 5);
-            return digitarEEnviar(aba, nome, tela, texto);
+            if (imagem) return colarImagemEEnviar(aba, nome, tela, imagem, texto, mencoes);
+            return digitarEEnviar(aba, nome, tela, texto, mencoes);
         });
         responder({ ok: true, confirmada: apareceu });
         atividade.set(chaveDaConversa(conta, nome), Date.now());
@@ -899,6 +1097,8 @@ function criarAbaEncaixada(conta) {
             mostrar(conta.id);
         },
         aoMudarTitulo: (titulo) => atualizarNaoLidas(aba, naoLidasDoTitulo(titulo)),
+        // Link clicado no serviço: abre no navegador padrão, não numa janela do navegador encaixado.
+        aoAbrirLink: (url) => abrirNoNavegador(url),
         aoFalhar: (erro) =>
             void dialog.showMessageBox(janela, { type: "error", message: `Não consegui abrir o ${conta.nome}.`, detail: erro }),
     });
@@ -1398,9 +1598,21 @@ ipcMain.on("tela-fechar", (evento) => {
     aberta = null;
     enviarListaUnificada();
 });
+const IMAGEM_COLADA = /^data:image\/(png|jpeg|gif|webp|bmp);base64,[A-Za-z0-9+/=]+$/;
 ipcMain.on("tela-enviar", (evento, pedido) => {
-    const valido = textoValido(pedido?.id, 60) && textoValido(pedido?.conta, 60) && textoValido(pedido?.nome, 200) && textoValido(pedido?.texto, 4000);
-    if (daTela(evento) && valido) void enviarNaTelaUnica(pedido);
+    const imagem = typeof pedido?.imagem === "string" && pedido.imagem.length <= 12_000_000 && IMAGEM_COLADA.test(pedido.imagem) ? pedido.imagem : undefined;
+    const texto = typeof pedido?.texto === "string" && pedido.texto.length <= 4000 ? pedido.texto.trim() : null;
+    const mencoes = Array.isArray(pedido?.mencoes) ? pedido.mencoes.filter((m) => textoValido(m, 100)).slice(0, 30) : [];
+    const valido = textoValido(pedido?.id, 60) && textoValido(pedido?.conta, 60) && textoValido(pedido?.nome, 200) && texto !== null && (texto || imagem);
+    if (daTela(evento) && valido) void enviarNaTelaUnica({ id: pedido.id, conta: pedido.conta, nome: pedido.nome, texto, mencoes, imagem });
+});
+ipcMain.on("tela-conversar", (evento, conta, pessoa) => {
+    const numero = typeof pessoa?.numero === "string" && pessoa.numero.length <= 30 ? pessoa.numero : "";
+    if (daTela(evento) && textoValido(conta, 60) && textoValido(pessoa?.nome, 100)) void conversarCom(conta, { nome: pessoa.nome, numero });
+});
+// Link clicado numa mensagem da tela única: navegador padrão do Windows.
+ipcMain.on("tela-link", (evento, url) => {
+    if (daTela(evento) && textoValido(url, 4000)) abrirNoNavegador(url);
 });
 // Foto, áudio e o resto que a tela única não mostra: abre a aba do serviço, já na conversa.
 ipcMain.on("tela-abrir-aba", (evento, conta) => {

@@ -10,4 +10,6 @@ contextBridge.exposeInMainWorld("tela", {
     alternarImportante: (conta, nome) => ipcRenderer.send("tela-importante", conta, nome),
     enviar: (pedido) => ipcRenderer.send("tela-enviar", pedido),
     abrirNaAba: (conta) => ipcRenderer.send("tela-abrir-aba", conta),
+    abrirLink: (url) => ipcRenderer.send("tela-link", url),
+    conversarCom: (conta, pessoa) => ipcRenderer.send("tela-conversar", conta, pessoa),
 });

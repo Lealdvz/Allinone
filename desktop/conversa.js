@@ -204,6 +204,28 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
     const linhasWhatsApp = principal ? principal.querySelectorAll('[role="row"]') : [];
     if (linhasWhatsApp.length) {
         const HORA = /\\b(\\d{1,2}:\\d{2})\\b(?!.*\\d{1,2}:\\d{2})/s;
+        // Texto como aparece na tela, com os emojis: o WhatsApp desenha cada um como imagem (img alt="🙏"), e o
+        // innerText do navegador deixa as imagens de fora.
+        const textoDe = (raiz) => {
+            if (!raiz) return "";
+            let saida = "";
+            const andar = (no) => {
+                if (no.nodeType === 3) { saida += no.data; return; }
+                if (no.nodeType !== 1) return;
+                const tag = no.tagName;
+                if (tag === "IMG") { saida += no.getAttribute("alt") ?? ""; return; }
+                if (tag === "BR") { saida += "\\n"; return; }
+                if (tag === "SCRIPT" || tag === "STYLE" || no.getAttribute("aria-hidden") === "true") return;
+                if ((tag === "DIV" || tag === "P") && saida && !saida.endsWith("\\n")) saida += "\\n";
+                for (const filho of no.childNodes) andar(filho);
+            };
+            andar(raiz);
+            return saida;
+        };
+        const ehNumero = (t) => /^\\+?[\\d\\s().-]{6,}$/.test(t);
+        const SELETOR_CITADA = '[aria-label*="citada" i], [aria-label*="quoted" i]';
+        // Quem não está nos contatos: número -> "~ Nome", para as mensagens seguidas, que não repetem o nome.
+        const apelidos = new Map();
         for (const linha of [...linhasWhatsApp].slice(-limite)) {
             // A mensagem: o identificador dela começa com true_ (minha) ou false_ (recebida). As classes
             // message-in/message-out são das versões antigas do WhatsApp Web; data-pre-plain-text, das mensagens de texto.
@@ -212,7 +234,22 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
             const bolha = comId ?? linha.querySelector(".message-in, .message-out") ?? linha.querySelector("[data-pre-plain-text]")?.parentElement;
             if (!bolha) {
                 const texto = limpar(linha.innerText);
-                if (texto && texto.length < 60) mensagens.push({ separador: texto });
+                if (!texto) continue;
+                // Uma linha só (data, aviso do grupo): separador. Com nome, número e hora: mídia de alguém que a
+                // página mostra sem o identificador (figurinha, foto).
+                if (!texto.includes("\\n")) {
+                    if (texto.length < 60) mensagens.push({ separador: texto });
+                    continue;
+                }
+                const partes = texto.split("\\n").map(limpar).filter(Boolean);
+                const temNumero = partes[1] && ehNumero(partes[1]);
+                mensagens.push({
+                    quando: HORA.exec(texto)?.[1] ?? "",
+                    autor: temNumero ? "~ " + partes[0].replace(/^~\\s*/, "") : partes[0],
+                    ...(temNumero ? { numero: partes[1] } : {}),
+                    minha: false,
+                    texto: "📎 Mídia: abra no WhatsApp para ver",
+                });
                 continue;
             }
             // Minha: o identificador (true_), a classe antiga, os tiques de envio e leitura (só aparecem no que eu
@@ -230,10 +267,10 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
             const trechos = [...(cabeca ?? bolha).querySelectorAll("span.selectable-text")].filter(
                 (el) => !el.closest('[aria-label*="citada" i], [aria-label*="quoted" i]'),
             );
-            let texto = limpar(trechos.at(-1)?.innerText ?? "");
+            let texto = limpar(textoDe(trechos.at(-1)));
             if (!texto && cabeca) {
                 // Texto sem o span de sempre: o que a bolha mostra, sem a linha do autor e sem a hora do fim.
-                texto = limpar((cabeca.innerText ?? "").replace(/\\s*\\d{1,2}:\\d{2}\\s*$/, ""));
+                texto = limpar(textoDe(cabeca).replace(/\\s*\\d{1,2}:\\d{2}\\s*$/, ""));
                 if (pre?.[2] && texto.startsWith(pre[2])) texto = limpar(texto.slice(pre[2].length));
             }
             const citada = bolha.querySelector('[aria-label*="citada" i] span.selectable-text, [aria-label*="quoted" i] span.selectable-text');
@@ -248,12 +285,50 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                 else if (/revoked|recalled/i.test(icone)) texto = "🚫 Mensagem apagada";
                 else texto = "📎 Mídia: abra no WhatsApp para ver";
             }
+            // O nome que o WhatsApp mostra para quem não está nos contatos ("~ Vini"): o data-pre-plain-text só tem
+            // o número. É o texto curto acima da mensagem, dentro do balão, que não é o número.
+            let autor = pre?.[2] ?? "";
+            let numero = "";
+            if (!minha && ehNumero(autor)) {
+                const topoTexto = (trechos.at(-1) ?? cabeca ?? bolha).getBoundingClientRect().top;
+                let achado = "";
+                for (const el of bolha.querySelectorAll("span")) {
+                    if (el.closest("span.selectable-text") || el.closest(SELETOR_CITADA)) continue;
+                    const r = el.getBoundingClientRect();
+                    if (!r.width || r.top >= topoTexto - 2) continue;
+                    const t = limpar(textoDe(el));
+                    if (t.length < 2 || t.length > 60 || t.includes("\\n") || ehNumero(t) || HORA.test(t)) continue;
+                    if (!achado || t.length < achado.length) achado = t;
+                }
+                const apelido = achado ? "~ " + achado.replace(/^~\\s*/, "") : apelidos.get(autor);
+                if (apelido) {
+                    apelidos.set(autor, apelido);
+                    numero = autor;
+                    autor = apelido;
+                }
+            }
+            // Reações (👍 2): logo abaixo do texto do balão, fora dele.
+            let reacoes = "";
+            const fundoTexto = (cabeca ?? trechos.at(-1) ?? bolha).getBoundingClientRect().bottom;
+            for (const img of linha.querySelectorAll('img[alt]:not([alt=""])')) {
+                if (img.closest("span.selectable-text") || img.closest(SELETOR_CITADA)) continue;
+                const r = img.getBoundingClientRect();
+                if (!r.width || r.top < fundoTexto - 2) continue;
+                reacoes = limpar(textoDe(img.closest('button, [role="button"]') ?? img.parentElement)).replace(/(\\D)\\s*(\\d+)$/, "$1 $2").slice(0, 40);
+                break;
+            }
             mensagens.push({
                 quando: pre?.[1] ?? HORA.exec(bolha.innerText ?? "")?.[1] ?? "",
-                autor: pre?.[2] ?? "",
+                autor,
+                ...(numero ? { numero } : {}),
+                // Número de quem escreveu, no fim do identificador da mensagem de grupo (..._5546999999999@c.us).
+                ...(!minha && /_(\\d{8,15})@c\\.us$/.test(comId?.getAttribute("data-id") ?? "")
+                    ? { idAutor: /_(\\d{8,15})@c\\.us$/.exec(comId.getAttribute("data-id"))[1] }
+                    : {}),
                 minha,
                 texto,
-                ...(citada ? { citada: limpar(citada.innerText).slice(0, 200) } : {}),
+                ...(citada ? { citada: limpar(textoDe(citada)).slice(0, 200) } : {}),
+                ...(reacoes ? { reacoes } : {}),
             });
         }
     } else {
@@ -281,9 +356,18 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
             if (!caixa || r.bottom > caixa.bottom) caixa = r;
         }
     }
+    // Participantes do grupo (WhatsApp): a linha abaixo do nome, no cabeçalho, lista os nomes separados por vírgula.
+    let participantes = [];
+    const linhaDoGrupo = [...(principal?.querySelectorAll("header span[title]") ?? [])]
+        .map((el) => el.getAttribute("title") ?? "")
+        .find((t) => t.includes(", "));
+    if (linhaDoGrupo) {
+        participantes = linhaDoGrupo.split(",").map(limpar).filter((n) => n && !/^voc[eê]$/i.test(n)).slice(0, 300);
+    }
     return {
         titulo,
         confere,
+        participantes,
         mensagens,
         caixa: caixa && { x: Math.round(caixa.left + Math.min(caixa.width, 200) / 2), y: Math.round(caixa.top + caixa.height / 2) },
     };

@@ -82,6 +82,33 @@ class CanalCdp {
             await this.enviar("Browser.setPermission", { permission: { name: "notifications" }, setting: "granted", origin });
         }
         await this.enviar("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+        // Para ver as janelas novas que um link abre (e mandá-las para o navegador padrão).
+        await this.enviar("Target.setDiscoverTargets", { discover: true });
+    }
+
+    /**
+     * Link aberto em janela nova (target=_blank, window.open): fecha a janela do navegador encaixado e entrega o
+     * endereço a aoAbrirLink, que abre no navegador padrão do Windows. A primeira página é a do serviço; páginas
+     * do próprio serviço e o login do Google continuam onde estão.
+     */
+    vigiarJanela(info) {
+        if (info.type !== "page") return;
+        this.principal ??= info.targetId;
+        if (info.targetId === this.principal) return;
+        let endereco;
+        try {
+            endereco = new URL(info.url);
+        } catch {
+            return;
+        }
+        if (endereco.protocol !== "https:" && endereco.protocol !== "http:") return;
+        if (this.opcoes.origens.some((origem) => endereco.origin === origem)) return;
+        if (endereco.hostname === "accounts.google.com") return;
+        this.levados ??= new Set();
+        if (this.levados.has(info.targetId)) return;
+        this.levados.add(info.targetId);
+        void this.enviar("Target.closeTarget", { targetId: info.targetId }).catch(() => {});
+        this.opcoes.aoAbrirLink?.(info.url);
     }
 
     enviar(method, params = {}, sessionId) {
@@ -117,6 +144,7 @@ class CanalCdp {
     }
 
     async evento({ method, params, sessionId }) {
+        if (method === "Target.targetCreated" || method === "Target.targetInfoChanged") return this.vigiarJanela(params.targetInfo);
         if (method === "Target.attachedToTarget") return this.preparar(params);
         if (method === "Target.detachedFromTarget") return void this.paginas.delete(params.sessionId);
         if (method === "Runtime.bindingCalled" && params.name === BINDING) {

@@ -10,6 +10,9 @@ const cabeca = document.getElementById("cabeca");
 const caixaMensagens = document.getElementById("mensagens");
 const texto = document.getElementById("texto");
 const botaoEnviar = document.getElementById("enviar");
+const anexoCaixa = document.getElementById("anexo");
+const anexoImagem = document.getElementById("anexo-imagem");
+const listaMencoes = document.getElementById("mencoes");
 
 let itens = [];
 let aberta = null; // { conta, nome }
@@ -118,6 +121,9 @@ function abrirItem(li) {
     guardarRascunho();
     aberta = { conta: li.dataset.conta, nome: li.dataset.nome };
     conversa = null;
+    tirarAnexo();
+    escolhidas.clear();
+    fecharMencoes();
     window.tela.abrir(aberta.conta, aberta.nome);
     texto.value = rascunhos.get(chave(aberta.conta, aberta.nome)) ?? "";
     desenharLista();
@@ -133,6 +139,9 @@ window.tela.aoAbrirDeFora(({ conta, nome }) => {
     guardarRascunho();
     aberta = { conta, nome };
     conversa = null;
+    tirarAnexo();
+    escolhidas.clear();
+    fecharMencoes();
     texto.value = rascunhos.get(chave(conta, nome)) ?? "";
     desenharLista();
     desenharConversa({ rolar: true });
@@ -177,21 +186,54 @@ function desenharCabeca(dados) {
     cabeca.replaceChildren(foto(dados), meio, estrela(dados.conta, dados.nome, importante), abrirAba);
 }
 
+/** Texto com os endereços (http, https e www.) virando links. */
+function comLinks(texto) {
+    const pedaco = document.createDocumentFragment();
+    const LINK = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
+    let inicio = 0;
+    for (const achado of texto.matchAll(LINK)) {
+        // Pontuação no fim fica fora do link, como no WhatsApp.
+        const endereco = achado[0].replace(/[).,;:!?'"]+$/, "");
+        pedaco.append(texto.slice(inicio, achado.index));
+        const link = criar("a", "", endereco);
+        link.href = endereco.startsWith("www.") ? `https://${endereco}` : endereco;
+        link.title = link.href;
+        pedaco.append(link);
+        inicio = achado.index + endereco.length;
+    }
+    pedaco.append(texto.slice(inicio));
+    return pedaco;
+}
+
 function bolhaDe(mensagem, anterior, emGrupo) {
     if (mensagem.separador) return criar("div", "separador", mensagem.separador);
     // Sem autor nem lado (Google Chat): cada linha da conversa, como veio da página.
-    if (mensagem.minha === undefined) return criar("div", "bolha linha", mensagem.texto);
+    if (mensagem.minha === undefined) {
+        const linha = criar("div", "bolha linha");
+        linha.append(comLinks(mensagem.texto));
+        return linha;
+    }
     const bolha = criar("div", mensagem.minha ? "bolha minha" : "bolha");
     const seguida = anterior && !anterior.separador && anterior.minha === mensagem.minha && anterior.autor === mensagem.autor;
     if (seguida) bolha.classList.add("seguida");
     // Autor só em grupo: o WhatsApp traz o autor de toda mensagem, e numa conversa a dois ele é sempre o contato.
     if (!mensagem.minha && mensagem.autor && !seguida && emGrupo) {
-        bolha.append(criar("div", "autor", mensagem.autor));
+        const autor = criar("div", "autor", mensagem.autor);
+        // Quem não está nos contatos: o nome que a pessoa usa ("~ Vini") e o número, como no WhatsApp.
+        if (mensagem.numero) autor.append(criar("span", "numero", mensagem.numero));
+        autor.dataset.nome = mensagem.autor;
+        autor.dataset.numero = mensagem.numero || mensagem.idAutor || "";
+        autor.title = "Opções de " + mensagem.autor;
+        bolha.append(autor);
     }
     if (mensagem.citada) bolha.append(criar("div", "citada", mensagem.citada));
-    bolha.append(document.createTextNode(mensagem.texto));
+    bolha.append(comLinks(mensagem.texto));
     const hora = /(\d{1,2}:\d{2})/.exec(mensagem.quando ?? "")?.[1];
     if (hora) bolha.append(criar("span", "rodape-bolha", hora));
+    if (mensagem.reacoes) {
+        bolha.classList.add("com-reacoes");
+        bolha.append(criar("span", "reacoes", mensagem.reacoes));
+    }
     return bolha;
 }
 
@@ -240,6 +282,87 @@ function desenharConversa({ rolar = false } = {}) {
     if (rolar || noFim) caixaMensagens.scrollTop = caixaMensagens.scrollHeight;
 }
 
+// ---------- menu da pessoa (clique no nome de quem escreveu) ----------
+
+const menuPessoa = document.getElementById("menu-pessoa");
+
+function fecharMenuPessoa() {
+    menuPessoa.hidden = true;
+}
+
+function abrirMenuPessoa(autor, x, y) {
+    const nome = autor.dataset.nome;
+    const numero = autor.dataset.numero;
+    const opcao = (rotulo, acao) => {
+        const botao = criar("button", "", rotulo);
+        botao.setAttribute("role", "menuitem");
+        botao.addEventListener("click", () => {
+            fecharMenuPessoa();
+            acao();
+        });
+        return botao;
+    };
+    const opcoes = [
+        opcao(`Conversar com ${nome}`, () => {
+            if (!aberta) return;
+            const conta = aberta.conta;
+            guardarRascunho();
+            aberta = { conta, nome };
+            conversa = null;
+            tirarAnexo();
+            escolhidas.clear();
+            texto.value = "";
+            desenharLista();
+            desenharConversa({ rolar: true });
+            window.tela.conversarCom(conta, { nome, numero });
+        }),
+        opcao(`Mencionar ${nome}`, () => {
+            const fim = texto.value && !/\s$/.test(texto.value) ? " " : "";
+            texto.value += `${fim}@${nome} `;
+            escolhidas.add(nome);
+            ajustarAltura();
+            texto.focus();
+        }),
+    ];
+    if (numero) {
+        const legivel = /^\d+$/.test(numero) ? `+${numero}` : numero;
+        opcoes.push(opcao(`Copiar número (${legivel})`, () => void navigator.clipboard.writeText(legivel)));
+    }
+    menuPessoa.replaceChildren(...opcoes);
+    menuPessoa.hidden = false;
+    const { width, height } = menuPessoa.getBoundingClientRect();
+    menuPessoa.style.left = `${Math.min(x, innerWidth - width - 8)}px`;
+    menuPessoa.style.top = `${Math.min(y, innerHeight - height - 8)}px`;
+    menuPessoa.querySelector("button")?.focus();
+}
+
+document.addEventListener("mousedown", (evento) => {
+    if (!menuPessoa.hidden && !menuPessoa.contains(evento.target)) fecharMenuPessoa();
+});
+document.addEventListener(
+    "keydown",
+    (evento) => {
+        if (evento.key === "Escape" && !menuPessoa.hidden) {
+            fecharMenuPessoa();
+            evento.stopImmediatePropagation();
+        }
+    },
+    true,
+);
+
+// Link clicado: abre no navegador padrão do Windows, nunca dentro do programa.
+caixaMensagens.addEventListener("click", (evento) => {
+    const autor = evento.target.closest(".autor[data-nome]");
+    if (autor) {
+        abrirMenuPessoa(autor, evento.clientX, evento.clientY);
+        return;
+    }
+    const link = evento.target.closest("a[href]");
+    if (!link) return;
+    evento.preventDefault();
+    window.tela.abrirLink(link.href);
+});
+
 window.tela.aoMudarConversa((dados) => {
     if (!mesma(dados, aberta)) return;
     const primeira = !conversa || conversa.carregando;
@@ -269,27 +392,156 @@ function ajustarAltura() {
 
 function enviar() {
     const mensagem = texto.value.trim();
-    if (!aberta || !mensagem || botaoEnviar.disabled) return;
+    if (!aberta || (!mensagem && !anexo) || botaoEnviar.disabled) return;
     const id = crypto.randomUUID();
-    pendentes.set(id, { ...aberta, texto: mensagem });
-    window.tela.enviar({ id, conta: aberta.conta, nome: aberta.nome, texto: mensagem });
+    const mencoes = [...escolhidas].filter((nome) => mensagem.includes(`@${nome}`));
+    const mostrada = anexo ? (mensagem ? `📷 ${mensagem}` : "📷 Foto") : mensagem;
+    pendentes.set(id, { ...aberta, texto: mostrada });
+    window.tela.enviar({ id, conta: aberta.conta, nome: aberta.nome, texto: mensagem, mencoes, imagem: anexo ?? undefined });
     texto.value = "";
+    escolhidas.clear();
+    tirarAnexo();
+    fecharMencoes();
     rascunhos.delete(chave(aberta.conta, aberta.nome));
     ajustarAltura();
     desenharConversa({ rolar: true });
 }
 
+// ---------- imagem colada ----------
+
+const MAXIMO_IMAGEM = 8 * 1024 * 1024;
+let anexo = null; // data URL da imagem colada
+
+function tirarAnexo() {
+    anexo = null;
+    anexoImagem.removeAttribute("src");
+    anexoCaixa.hidden = true;
+}
+
+texto.addEventListener("paste", (evento) => {
+    const arquivo = [...(evento.clipboardData?.items ?? [])].find((i) => i.kind === "file" && i.type.startsWith("image/"))?.getAsFile();
+    if (!arquivo || !aberta) return;
+    evento.preventDefault();
+    if (arquivo.size > MAXIMO_IMAGEM) {
+        alert("A imagem passa de 8 MB. Envie pelo app do serviço (botão Abrir no app).");
+        return;
+    }
+    const leitor = new FileReader();
+    leitor.onload = () => {
+        anexo = String(leitor.result);
+        anexoImagem.src = anexo;
+        anexoCaixa.hidden = false;
+        texto.focus();
+    };
+    leitor.readAsDataURL(arquivo);
+});
+document.getElementById("anexo-tirar").addEventListener("click", () => {
+    tirarAnexo();
+    texto.focus();
+});
+
+// ---------- menções com @ ----------
+
+const escolhidas = new Set(); // nomes mencionados no texto que está sendo escrito
+let sugestoes = [];
+let marcada = 0;
+
+/** Pessoas da conversa aberta: os participantes do cabeçalho do grupo e quem escreveu nela. */
+function pessoasDaConversa() {
+    if (!conversa || !mesma(conversa, aberta)) return [];
+    const nomes = new Map();
+    for (const nome of conversa.participantes ?? []) nomes.set(normalizar(nome), nome);
+    for (const m of conversa.mensagens ?? []) if (!m.minha && m.autor) nomes.set(normalizar(m.autor), m.autor);
+    // Numa conversa a dois não há o que mencionar.
+    return nomes.size > 1 ? [...nomes.values()].sort((a, b) => a.localeCompare(b, "pt-BR")) : [];
+}
+
+/** O "@algo" logo antes do cursor, se houver. */
+function arrobaAntesDoCursor() {
+    const antes = texto.value.slice(0, texto.selectionStart);
+    const achado = /(^|\s)@([^\s@]*)$/.exec(antes);
+    return achado ? { inicio: antes.length - achado[2].length - 1, busca: achado[2] } : null;
+}
+
+function fecharMencoes() {
+    sugestoes = [];
+    listaMencoes.hidden = true;
+}
+
+function desenharMencoes() {
+    listaMencoes.replaceChildren(
+        ...sugestoes.map((nome, i) => {
+            const li = criar("li", i === marcada ? "ligada" : "");
+            li.setAttribute("role", "option");
+            li.setAttribute("aria-selected", String(i === marcada));
+            li.append(foto({ nome }), criar("span", "", nome));
+            li.addEventListener("mousedown", (evento) => {
+                evento.preventDefault();
+                escolherMencao(nome);
+            });
+            return li;
+        }),
+    );
+    listaMencoes.hidden = sugestoes.length === 0;
+    listaMencoes.children[marcada]?.scrollIntoView({ block: "nearest" });
+}
+
+function atualizarMencoes() {
+    const arroba = arrobaAntesDoCursor();
+    const pessoas = arroba ? pessoasDaConversa() : [];
+    const busca = normalizar(arroba?.busca);
+    sugestoes = pessoas.filter((nome) => normalizar(nome).split(" ").some((p) => p.startsWith(busca)) || normalizar(nome).includes(busca)).slice(0, 30);
+    marcada = 0;
+    desenharMencoes();
+}
+
+function escolherMencao(nome) {
+    const arroba = arrobaAntesDoCursor();
+    if (!arroba) return fecharMencoes();
+    const depois = texto.value.slice(texto.selectionStart);
+    const novo = `${texto.value.slice(0, arroba.inicio)}@${nome} `;
+    texto.value = novo + depois;
+    texto.selectionStart = texto.selectionEnd = novo.length;
+    escolhidas.add(nome);
+    fecharMencoes();
+    ajustarAltura();
+    texto.focus();
+}
+
+texto.addEventListener("input", atualizarMencoes);
+texto.addEventListener("click", atualizarMencoes);
+texto.addEventListener("blur", () => setTimeout(fecharMencoes, 150));
+texto.addEventListener("keydown", (evento) => {
+    if (listaMencoes.hidden || !sugestoes.length) return;
+    if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
+        marcada = (marcada + (evento.key === "ArrowDown" ? 1 : -1) + sugestoes.length) % sugestoes.length;
+        desenharMencoes();
+    } else if (evento.key === "Enter" || evento.key === "Tab") {
+        escolherMencao(sugestoes[marcada]);
+    } else if (evento.key === "Escape") {
+        fecharMencoes();
+    } else {
+        return;
+    }
+    // A lista de menções fica com a tecla: Enter não envia e Esc não fecha a conversa.
+    evento.preventDefault();
+    evento.stopImmediatePropagation();
+});
+
 texto.addEventListener("input", ajustarAltura);
+botaoEnviar.addEventListener("click", enviar);
+
 texto.addEventListener("keydown", (evento) => {
     if (evento.key === "Enter" && !evento.shiftKey && !evento.isComposing) {
         evento.preventDefault();
         enviar();
     }
 });
-botaoEnviar.addEventListener("click", enviar);
 
 document.addEventListener("keydown", (evento) => {
     if (evento.key === "Escape" && aberta) {
+        tirarAnexo();
+        escolhidas.clear();
         guardarRascunho();
         aberta = null;
         conversa = null;
