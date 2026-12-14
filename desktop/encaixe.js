@@ -132,6 +132,10 @@ class Encaixe {
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--window-position=-32000,-32000",
+                // Escondido, o navegador segue rodando em ritmo normal: a tela única lê e responde por ele.
+                "--disable-background-timer-throttling",
+                "--disable-renderer-backgrounding",
+                "--disable-backgrounding-occluded-windows",
                 // Canal por pipe (pontas 3 e 4 abaixo) para copiar as notificações para a caixa "Todas".
                 "--remote-debugging-pipe",
             ],
@@ -211,6 +215,17 @@ class Encaixe {
         if (nome && (await this.canal.clicarConversa(nome))) return;
         const sessao = ref && this.refs?.get(ref);
         if (sessao) await this.canal.clicar(ref, sessao);
+    }
+
+    /** Avalia uma expressão na página do serviço (veja CanalCdp.avaliar); null se o navegador não está aberto. */
+    avaliar(expressao) {
+        return this.processo && this.canal ? this.canal.avaliar(expressao) : Promise.resolve(null);
+    }
+
+    /** Clique ou tecla na página do serviço, mesmo com a aba escondida. */
+    entrada(metodo, parametros) {
+        if (!this.processo || !this.canal) return Promise.reject(new Error("O navegador do serviço não está aberto."));
+        return this.canal.entrada(metodo, parametros);
     }
 
     /** Põe o teclado no navegador, quando a aba dele está à vista. */

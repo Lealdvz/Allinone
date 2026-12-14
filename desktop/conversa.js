@@ -158,62 +158,110 @@ const LER_CONVERSAS = `(() => {
     return { conversas };
 })()`;
 
-// Lê a conversa aberta à direita da lista, para o Claude (MCP). Recebe o nome esperado e quantas mensagens
-// devolver. "confere" diz se o cabeçalho da conversa aberta tem esse nome: sem isso, nada é enviado, para não
-// mandar mensagem para a pessoa errada. "caixa" é o centro da caixa de digitar, em pixels da página.
-// No WhatsApp, cada mensagem traz autor e hora (atributo data-pre-plain-text); nos outros serviços vem o texto
-// da área da conversa, linha a linha.
+// Lê a conversa aberta à direita da lista: para a tela única de conversas e para o Claude (MCP). Recebe o nome
+// esperado e quantas mensagens devolver. "confere" diz se o cabeçalho da conversa aberta tem esse nome: sem isso,
+// nada é enviado, para não mandar mensagem para a pessoa errada. "caixa" é o centro da caixa de digitar, em
+// pixels da página. Inclui os iframes da mesma origem (o Google Chat monta a conversa dentro de um).
+// No WhatsApp, cada mensagem traz autor, hora, se é minha, e foto, áudio ou arquivo vira um aviso; os separadores
+// de data viram { separador }. Nos outros serviços vem o texto da área da conversa, linha a linha.
 const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
     const normalizar = (texto) => (texto ?? "").replace(/\\s+/g, " ").trim().toLocaleLowerCase();
-    const limpar = (texto) => (texto ?? "").replace(/[ \\t]+/g, " ").trim();
+    const limpar = (texto) => (texto ?? "").replace(/[ \\t]+/g, " ").replace(/\\n{3,}/g, "\\n\\n").trim();
     const alvo = normalizar(nome);
     if (!innerWidth || !innerHeight) return null;
-    const visivel = (r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
     const direita = innerWidth * 0.25;
+    const documentos = [{ doc: document, dx: 0, dy: 0 }];
+    for (const quadro of document.querySelectorAll("iframe")) {
+        try {
+            const r = quadro.getBoundingClientRect();
+            if (quadro.contentDocument?.body && r.width && r.height) documentos.push({ doc: quadro.contentDocument, dx: r.left, dy: r.top });
+        } catch {
+            // Iframe de outra origem: não dá para ler.
+        }
+    }
+    const caixaNaPagina = (el, dx, dy) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left + dx, top: r.top + dy, right: r.right + dx, bottom: r.bottom + dy, width: r.width, height: r.height };
+    };
+    const visivel = (r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
     // Cabeçalho: no topo da área da conversa, à direita da lista.
     let titulo = "";
     let confere = false;
-    for (const el of document.querySelectorAll("header *, h1, h2, h3, span, div, a")) {
-        if (el.children.length > 3) continue;
-        const r = el.getBoundingClientRect();
-        if (!visivel(r) || r.left < direita || r.top > 160) continue;
-        const texto = normalizar(el.getAttribute("title")) || normalizar(el.textContent);
-        if (!texto || texto.length > 200) continue;
-        if (texto === alvo) { confere = true; titulo = limpar(el.getAttribute("title") || el.textContent); break; }
-        if (!titulo && el.closest("header")) titulo = limpar(el.getAttribute("title") || el.textContent);
+    for (const { doc, dx, dy } of documentos) {
+        for (const el of doc.querySelectorAll("header *, h1, h2, h3, span, div, a")) {
+            if (el.children.length > 3) continue;
+            const r = caixaNaPagina(el, dx, dy);
+            if (!visivel(r) || r.left < direita || r.top > 170) continue;
+            const texto = normalizar(el.getAttribute("title")) || normalizar(el.textContent);
+            if (!texto || texto.length > 200) continue;
+            if (texto === alvo) { confere = true; titulo = limpar(el.getAttribute("title") || el.textContent); break; }
+            if (!titulo && el.closest("header")) titulo = limpar(el.getAttribute("title") || el.textContent);
+        }
+        if (confere) break;
     }
     const mensagens = [];
-    const doWhatsApp = document.querySelectorAll("#main [data-pre-plain-text]");
-    if (doWhatsApp.length) {
-        for (const el of [...doWhatsApp].slice(-limite)) {
-            const cabeca = /^\\[([^\\]]*)\\]\\s*(.*?):\\s*$/.exec(el.getAttribute("data-pre-plain-text") ?? "");
-            const texto = limpar((el.querySelector(".selectable-text") ?? el).innerText);
+    const principal = document.querySelector("#main");
+    const linhasWhatsApp = principal ? principal.querySelectorAll('[role="row"]') : [];
+    if (linhasWhatsApp.length) {
+        const HORA = /\\b(\\d{1,2}:\\d{2})\\b(?!.*\\d{1,2}:\\d{2})/s;
+        for (const linha of [...linhasWhatsApp].slice(-limite)) {
+            const bolha = linha.querySelector(".message-in, .message-out");
+            if (!bolha) {
+                const texto = limpar(linha.innerText);
+                if (texto && texto.length < 60) mensagens.push({ separador: texto });
+                continue;
+            }
+            const minha = bolha.classList.contains("message-out");
+            const cabeca = bolha.querySelector("[data-pre-plain-text]");
+            const pre = /^\\[([^\\]]*)\\]\\s*(.*?):\\s*$/.exec(cabeca?.getAttribute("data-pre-plain-text") ?? "");
+            const trechos = [...(cabeca ?? bolha).querySelectorAll("span.selectable-text")].filter(
+                (el) => !el.closest('[aria-label*="citada" i], [aria-label*="quoted" i]'),
+            );
+            let texto = limpar(trechos.at(-1)?.innerText ?? "");
+            const citada = bolha.querySelector('[aria-label*="citada" i] span.selectable-text, [aria-label*="quoted" i] span.selectable-text');
+            if (!texto) {
+                const icone = [...bolha.querySelectorAll("[data-icon]")].map((el) => el.getAttribute("data-icon")).join(" ");
+                const imagem = [...bolha.querySelectorAll("img")].some((img) => img.getBoundingClientRect().width > 60);
+                if (/audio|ptt|mic/i.test(icone) || bolha.querySelector("audio")) texto = "🎤 Mensagem de voz";
+                else if (bolha.querySelector("video") || /video/i.test(icone)) texto = "🎬 Vídeo";
+                else if (/sticker/i.test(icone) || bolha.querySelector('[data-testid*="sticker" i]')) texto = "Figurinha";
+                else if (imagem) texto = "📷 Foto";
+                else if (/document|doc-/i.test(icone)) texto = "📄 Documento";
+                else if (/revoked|recalled/i.test(icone)) texto = "🚫 Mensagem apagada";
+                else texto = "📎 Mídia: abra no WhatsApp para ver";
+            }
             mensagens.push({
-                quando: cabeca?.[1] ?? "",
-                autor: cabeca?.[2] ?? "",
-                minha: Boolean(el.closest(".message-out")),
+                quando: pre?.[1] ?? HORA.exec(bolha.innerText ?? "")?.[1] ?? "",
+                autor: pre?.[2] ?? "",
+                minha,
                 texto,
+                ...(citada ? { citada: limpar(citada.innerText).slice(0, 200) } : {}),
             });
         }
     } else {
-        // A área da conversa: a maior área rolável à direita da lista.
+        // A área da conversa: a maior área rolável à direita da lista, em qualquer documento.
         let area = null;
-        for (const el of document.querySelectorAll("div, ul, section, main")) {
-            if (el.scrollHeight <= el.clientHeight + 20 || el.clientHeight < 150) continue;
-            if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
-            const r = el.getBoundingClientRect();
-            if (r.left < direita) continue;
-            if (!area || r.width * r.height > area.clientWidth * area.clientHeight) area = el;
+        let tamanho = 0;
+        for (const { doc, dx, dy } of documentos) {
+            for (const el of doc.querySelectorAll("div, ul, section, main")) {
+                if (el.scrollHeight <= el.clientHeight + 20 || el.clientHeight < 150) continue;
+                if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
+                const r = caixaNaPagina(el, dx, dy);
+                if (r.left < direita) continue;
+                if (r.width * r.height > tamanho) { area = el; tamanho = r.width * r.height; }
+            }
         }
         const linhas = (area?.innerText ?? "").split("\\n").map(limpar).filter(Boolean);
         for (const texto of linhas.slice(-limite * 3)) mensagens.push({ texto });
     }
     // Caixa de digitar: a mais baixa à direita da lista.
     let caixa = null;
-    for (const el of document.querySelectorAll('[contenteditable="true"], textarea')) {
-        const r = el.getBoundingClientRect();
-        if (!visivel(r) || r.left < direita || r.top < innerHeight * 0.4) continue;
-        if (!caixa || r.bottom > caixa.bottom) caixa = r;
+    for (const { doc, dx, dy } of documentos) {
+        for (const el of doc.querySelectorAll('[contenteditable="true"], textarea')) {
+            const r = caixaNaPagina(el, dx, dy);
+            if (!visivel(r) || r.left < direita || r.top < innerHeight * 0.4) continue;
+            if (!caixa || r.bottom > caixa.bottom) caixa = r;
+        }
     }
     return {
         titulo,

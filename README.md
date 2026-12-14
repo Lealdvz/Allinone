@@ -34,8 +34,23 @@ cada notificação das páginas do Chat e libera as notificações para elas. Os
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.
 
-- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.15.0.exe`. O Windows
+- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.16.0.exe`. O Windows
   pode avisar que o editor é desconhecido, porque o instalador não tem assinatura digital.
+- **Conversas (balão, abaixo do ☰):** o WhatsApp (todas as contas) e o Google Chat numa tela só, como se fossem
+  um aplicativo.
+  - **A lista:** junta as conversas com mensagem não lida ou com novidade nas últimas horas, das mais novas para
+    as mais antigas. Ao lado de cada uma há uma etiqueta de onde ela é: **Empresarial** ou **Particular**
+    (conforme o uso marcado na aba do WhatsApp) ou **Google Chat**.
+  - **Ler e responder:** clicar abre a conversa ali mesmo, sem trocar de aba. O programa abre a conversa na aba
+    do serviço, por trás, lê as mensagens a cada 2 segundos e responde pela mesma conta. Enter envia, e
+    Shift+Enter quebra a linha.
+  - **Filtros e busca:** Tudo, Não lidas, Empresarial, Particular, Google Chat e uma busca por nome.
+  - **Mídia:** foto, áudio, vídeo e documento aparecem como aviso. **Abrir no app** abre a aba do serviço já
+    naquela conversa.
+  - **Leitura no celular:** no WhatsApp, ler pela tela única pode não marcar a conversa como lida no celular,
+    porque a aba do WhatsApp fica escondida.
+  - **Google Chat:** a leitura é por linhas de texto, sem separar quem escreveu.
+  - Os outros serviços não entram nesta tela.
 - **Todas as mensagens (☰):** uma caixa de entrada única. Cada mensagem nova aparece com o selo e a cor
   do serviço de onde veio (WA, TG, IG, FB, GC), e dá para filtrar por serviço. Clicar numa mensagem abre a aba do
   serviço e a conversa do contato: o programa procura o nome dele na lista de conversas, rolando a lista se
@@ -114,8 +129,7 @@ O servidor MCP não tem dependências e só precisa do Node 18 ou mais novo. As 
 abertura. A porta e a chave ficam em `%APPDATA%\AppMensagens\mcp.json`, e o arquivo é apagado ao sair. Ler
 uma conversa abre a conversa na aba dela sem trocar a aba que está na tela, e isso marca a conversa como lida
 no serviço. Antes de enviar, o programa confere que a conversa aberta tem o nome pedido; se não tiver, nada
-é enviado. Ler e enviar ainda não funcionam no Google Chat, que abre no Edge; nele, só a lista de conversas
-e as mensagens da caixa Todas.
+é enviado. No Google Chat, ler e enviar também funcionam, pelo canal de depuração do Edge.
 
 Desenvolver e gerar o instalador:
 

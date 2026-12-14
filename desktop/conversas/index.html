@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:" />
+    <link rel="stylesheet" href="estilo.css" />
+    <title>Conversas</title>
+  </head>
+  <body>
+    <aside id="lado">
+      <header class="cabeca-lista">
+        <h1>Conversas</h1>
+        <input id="busca" type="search" placeholder="Pesquisar conversa" aria-label="Pesquisar conversa" />
+        <div id="filtros" role="group" aria-label="Mostrar">
+          <button data-filtro="" class="ligado">Tudo</button>
+          <button data-filtro="naoLidas">Não lidas</button>
+          <button data-filtro="empresarial">Empresarial</button>
+          <button data-filtro="particular">Particular</button>
+          <button data-filtro="gc">Google Chat</button>
+        </div>
+      </header>
+      <ul id="lista" aria-label="Conversas"></ul>
+      <p id="lista-vazia" hidden>Nenhuma conversa nova ou não lida por aqui.</p>
+    </aside>
+    <main id="painel">
+      <div id="nada">
+        <div class="nada-icone" aria-hidden="true">💬</div>
+        <p>WhatsApp empresarial, particular e Google Chat numa tela só.</p>
+        <p class="discreto">Escolha uma conversa à esquerda.</p>
+      </div>
+      <section id="conversa" hidden>
+        <header id="cabeca"></header>
+        <div id="mensagens" aria-live="polite"></div>
+        <footer id="rodape">
+          <textarea id="texto" rows="1" placeholder="Digite uma mensagem" aria-label="Mensagem"></textarea>
+          <button id="enviar" title="Enviar (Enter)" aria-label="Enviar">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+          </button>
+        </footer>
+      </section>
+    </main>
+    <script src="conversas.js"></script>
+  </body>
+</html>

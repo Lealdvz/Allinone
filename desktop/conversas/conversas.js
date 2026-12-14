@@ -1,0 +1,268 @@
+// Tela única: as conversas novas e não lidas do WhatsApp (empresarial e particular) e do Google Chat, numa lista
+// só. A conversa abre aqui mesmo, e a resposta sai pela conta certa; a etiqueta diz de onde é cada uma.
+const lista = document.getElementById("lista");
+const listaVazia = document.getElementById("lista-vazia");
+const busca = document.getElementById("busca");
+const filtros = document.getElementById("filtros");
+const nada = document.getElementById("nada");
+const secao = document.getElementById("conversa");
+const cabeca = document.getElementById("cabeca");
+const caixaMensagens = document.getElementById("mensagens");
+const texto = document.getElementById("texto");
+const botaoEnviar = document.getElementById("enviar");
+
+let itens = [];
+let aberta = null; // { conta, nome }
+let conversa = null; // último conteúdo recebido da conversa aberta
+let filtro = "";
+/** Mensagens enviadas daqui que ainda não apareceram na conversa: id -> { conta, nome, texto, falhou } */
+const pendentes = new Map();
+/** O que ficou digitado em cada conversa. */
+const rascunhos = new Map();
+
+const normalizar = (valor) => (valor ?? "").replace(/\s+/g, " ").trim().toLocaleLowerCase();
+const chave = (conta, nome) => `${conta}|${normalizar(nome)}`;
+const mesma = (a, b) => a && b && a.conta === b.conta && normalizar(a.nome) === normalizar(b.nome);
+
+function criar(tag, classe, conteudo) {
+    const el = document.createElement(tag);
+    if (classe) el.className = classe;
+    if (conteudo !== undefined) el.textContent = conteudo;
+    return el;
+}
+
+function horaCurta(quando) {
+    if (!quando) return "";
+    const data = new Date(quando);
+    const hoje = new Date();
+    const ontem = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 1);
+    if (data.toDateString() === hoje.toDateString()) return data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    if (data.toDateString() === ontem.toDateString()) return "Ontem";
+    return data.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+}
+
+function iniciais(nome) {
+    const partes = (nome ?? "").replace(/[^\p{L}\p{N}\s]/gu, "").trim().split(/\s+/).filter(Boolean);
+    return ((partes[0]?.[0] ?? "?") + (partes.length > 1 ? partes.at(-1)[0] : "")).toUpperCase();
+}
+
+function foto({ nome, foto: imagem, cor, sigla }) {
+    const el = criar("div", "foto");
+    el.style.setProperty("--cor", cor);
+    if (imagem) {
+        const img = document.createElement("img");
+        img.src = imagem;
+        img.alt = "";
+        el.append(img);
+    } else {
+        el.textContent = iniciais(nome);
+    }
+    const servico = criar("span", "servico", sigla);
+    el.append(servico);
+    return el;
+}
+
+const etiqueta = ({ etiqueta: e }) => criar("span", `etiqueta ${e.tipo}`, e.texto);
+
+// ---------- lista ----------
+
+function passaNoFiltro(item) {
+    if (filtro === "naoLidas" && !item.naoLidas) return false;
+    if (filtro && filtro !== "naoLidas" && item.etiqueta.tipo !== filtro) return false;
+    const procurado = normalizar(busca.value);
+    return !procurado || normalizar(item.nome).includes(procurado) || normalizar(item.previa).includes(procurado);
+}
+
+function desenharLista() {
+    const visiveis = itens.filter(passaNoFiltro);
+    listaVazia.hidden = visiveis.length > 0;
+    lista.replaceChildren(
+        ...visiveis.map((item) => {
+            const li = criar("li", "item");
+            li.tabIndex = 0;
+            li.dataset.conta = item.conta;
+            li.dataset.nome = item.nome;
+            if (item.naoLidas) li.classList.add("nao-lida");
+            if (item.silenciada) li.classList.add("silenciada");
+            if (mesma(item, aberta)) li.classList.add("aberta");
+            const meio = criar("div", "meio");
+            const linha1 = criar("div", "linha1");
+            linha1.append(criar("span", "nome", item.nome), criar("span", "hora", horaCurta(item.quando)));
+            const linha2 = criar("div", "linha2");
+            linha2.append(criar("span", "previa", item.previa || " "), etiqueta(item));
+            if (item.naoLidas) linha2.append(criar("span", "contador", item.naoLidas > 99 ? "99+" : String(item.naoLidas)));
+            meio.append(linha1, linha2);
+            li.append(foto(item), meio);
+            li.title = `${item.nome} · ${item.etiqueta.texto}${item.etiqueta.texto === item.nomeConta ? "" : ` (${item.nomeConta})`}`;
+            return li;
+        }),
+    );
+}
+
+function abrirItem(li) {
+    if (!li) return;
+    guardarRascunho();
+    aberta = { conta: li.dataset.conta, nome: li.dataset.nome };
+    conversa = null;
+    window.tela.abrir(aberta.conta, aberta.nome);
+    texto.value = rascunhos.get(chave(aberta.conta, aberta.nome)) ?? "";
+    desenharLista();
+    desenharConversa({ rolar: true });
+    ajustarAltura();
+    texto.focus();
+}
+
+lista.addEventListener("click", (evento) => abrirItem(evento.target.closest(".item")));
+lista.addEventListener("keydown", (evento) => {
+    const atual = evento.target.closest(".item");
+    if (!atual) return;
+    if (evento.key === "Enter") abrirItem(atual);
+    if (evento.key === "ArrowDown") (atual.nextElementSibling ?? atual).focus();
+    if (evento.key === "ArrowUp") (atual.previousElementSibling ?? atual).focus();
+});
+busca.addEventListener("input", desenharLista);
+filtros.addEventListener("click", (evento) => {
+    const botao = evento.target.closest("button[data-filtro]");
+    if (!botao) return;
+    filtro = botao.dataset.filtro;
+    for (const b of filtros.children) b.classList.toggle("ligado", b === botao);
+    desenharLista();
+});
+
+window.tela.aoMudarLista((dados) => {
+    itens = dados.itens ?? [];
+    desenharLista();
+});
+
+// ---------- conversa ----------
+
+function desenharCabeca(dados) {
+    const meio = criar("div", "meio");
+    const sub = criar("div", "sub");
+    sub.append(etiqueta(dados));
+    if (dados.etiqueta.texto !== dados.nomeConta) sub.append(criar("span", "", dados.nomeConta));
+    meio.append(criar("div", "nome", dados.nome), sub);
+    const abrirAba = criar("button", "abrir-aba", "Abrir no app");
+    abrirAba.title = "Abre a aba do serviço nesta conversa, para ver fotos, áudios e o resto";
+    abrirAba.addEventListener("click", () => window.tela.abrirNaAba(dados.conta));
+    cabeca.replaceChildren(foto(dados), meio, abrirAba);
+}
+
+function bolhaDe(mensagem, anterior, emGrupo) {
+    if (mensagem.separador) return criar("div", "separador", mensagem.separador);
+    // Sem autor nem lado (Google Chat): cada linha da conversa, como veio da página.
+    if (mensagem.minha === undefined) return criar("div", "bolha linha", mensagem.texto);
+    const bolha = criar("div", mensagem.minha ? "bolha minha" : "bolha");
+    const seguida = anterior && !anterior.separador && anterior.minha === mensagem.minha && anterior.autor === mensagem.autor;
+    if (seguida) bolha.classList.add("seguida");
+    // Autor só em grupo: o WhatsApp traz o autor de toda mensagem, e numa conversa a dois ele é sempre o contato.
+    if (!mensagem.minha && mensagem.autor && !seguida && emGrupo) {
+        bolha.append(criar("div", "autor", mensagem.autor));
+    }
+    if (mensagem.citada) bolha.append(criar("div", "citada", mensagem.citada));
+    bolha.append(document.createTextNode(mensagem.texto));
+    const hora = /(\d{1,2}:\d{2})/.exec(mensagem.quando ?? "")?.[1];
+    if (hora) bolha.append(criar("span", "rodape-bolha", hora));
+    return bolha;
+}
+
+function desenharConversa({ rolar = false } = {}) {
+    if (!aberta) {
+        secao.hidden = true;
+        nada.hidden = false;
+        return;
+    }
+    nada.hidden = true;
+    secao.hidden = false;
+    const noFim = caixaMensagens.scrollHeight - caixaMensagens.scrollTop - caixaMensagens.clientHeight < 80;
+    const dados = conversa && mesma(conversa, aberta) ? conversa : null;
+    const item = itens.find((i) => mesma(i, aberta));
+    desenharCabeca(dados ?? { ...item, ...aberta, etiqueta: item?.etiqueta ?? { texto: "", tipo: "sem-uso" }, nomeConta: item?.nomeConta ?? "" });
+    const filhos = [];
+    if (!dados || dados.carregando) {
+        filhos.push(criar("p", "aviso", "Abrindo a conversa…"));
+    } else if (dados.erro) {
+        filhos.push(criar("p", "aviso erro", dados.erro));
+    } else {
+        const autores = new Set(dados.mensagens.filter((m) => !m.minha && m.autor).map((m) => normalizar(m.autor)));
+        dados.mensagens.forEach((m, i) => filhos.push(bolhaDe(m, dados.mensagens[i - 1], autores.size > 1)));
+        if (!dados.mensagens.length) filhos.push(criar("p", "aviso", "Nenhuma mensagem à vista nesta conversa."));
+    }
+    for (const [id, p] of pendentes) {
+        if (!mesma(p, aberta)) continue;
+        const bolha = criar("div", `bolha minha pendente${p.falhou ? " falhou" : ""}`, p.texto);
+        bolha.append(criar("span", "rodape-bolha estado", p.falhou ? `não enviada: ${p.falhou} (clique para tirar)` : "enviando…"));
+        if (p.falhou) {
+            bolha.title = "Clique para tirar";
+            bolha.addEventListener("click", () => {
+                pendentes.delete(id);
+                desenharConversa();
+            });
+        }
+        filhos.push(bolha);
+    }
+    caixaMensagens.replaceChildren(...filhos);
+    botaoEnviar.disabled = Boolean(dados?.erro);
+    if (rolar || noFim) caixaMensagens.scrollTop = caixaMensagens.scrollHeight;
+}
+
+window.tela.aoMudarConversa((dados) => {
+    if (!mesma(dados, aberta)) return;
+    const primeira = !conversa || conversa.carregando;
+    conversa = dados;
+    desenharConversa({ rolar: primeira });
+});
+
+window.tela.aoEnviar(({ id, ok, erro }) => {
+    const pendente = pendentes.get(id);
+    if (!pendente) return;
+    if (ok) pendentes.delete(id);
+    else pendente.falhou = erro || "erro";
+    desenharConversa();
+});
+
+// ---------- digitar e enviar ----------
+
+function guardarRascunho() {
+    if (aberta) rascunhos.set(chave(aberta.conta, aberta.nome), texto.value);
+}
+
+function ajustarAltura() {
+    texto.style.height = "auto";
+    // Escondida, a caixa não tem altura: fica com a do estilo.
+    if (texto.scrollHeight) texto.style.height = `${Math.min(texto.scrollHeight, 140)}px`;
+}
+
+function enviar() {
+    const mensagem = texto.value.trim();
+    if (!aberta || !mensagem || botaoEnviar.disabled) return;
+    const id = crypto.randomUUID();
+    pendentes.set(id, { ...aberta, texto: mensagem });
+    window.tela.enviar({ id, conta: aberta.conta, nome: aberta.nome, texto: mensagem });
+    texto.value = "";
+    rascunhos.delete(chave(aberta.conta, aberta.nome));
+    ajustarAltura();
+    desenharConversa({ rolar: true });
+}
+
+texto.addEventListener("input", ajustarAltura);
+texto.addEventListener("keydown", (evento) => {
+    if (evento.key === "Enter" && !evento.shiftKey && !evento.isComposing) {
+        evento.preventDefault();
+        enviar();
+    }
+});
+botaoEnviar.addEventListener("click", enviar);
+
+document.addEventListener("keydown", (evento) => {
+    if (evento.key === "Escape" && aberta) {
+        guardarRascunho();
+        aberta = null;
+        conversa = null;
+        window.tela.fechar();
+        desenharLista();
+        desenharConversa();
+    }
+});
+
+desenharConversa();

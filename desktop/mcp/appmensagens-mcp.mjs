@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-const VERSAO = "0.15.0";
+const VERSAO = "0.16.0";
 const PROTOCOLOS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const pasta = process.env.APPMENSAGENS_DADOS || join(process.env.APPDATA ?? "", "AppMensagens");
 

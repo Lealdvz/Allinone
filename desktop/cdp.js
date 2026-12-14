@@ -204,6 +204,29 @@ class CanalCdp {
         return resposta;
     }
 
+    /**
+     * Avalia uma expressão (pode devolver promessa) nas páginas do serviço e devolve o primeiro valor que não for
+     * null. Guarda a página que respondeu: os comandos de entrada seguintes vão para ela.
+     */
+    async avaliar(expression) {
+        for (const s of this.paginas) {
+            const valor = (
+                await this.enviar("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, s).catch(() => null)
+            )?.result?.value;
+            if (valor !== undefined && valor !== null) {
+                this.sessaoUsada = s;
+                return valor;
+            }
+        }
+        return null;
+    }
+
+    /** Comando de entrada (Input.*) na página que respondeu por último a avaliar. */
+    entrada(metodo, parametros) {
+        if (!this.sessaoUsada || !this.paginas.has(this.sessaoUsada)) return Promise.reject(new Error("A página do serviço não está pronta."));
+        return this.enviar(metodo, parametros, this.sessaoUsada);
+    }
+
     /** Repete o clique na notificação original: o próprio serviço abre a conversa. */
     clicar(ref, sessionId) {
         const expression = `globalThis.__appMensagensAbertas?.get(${JSON.stringify(ref)})?.dispatchEvent(new Event("click"))`;

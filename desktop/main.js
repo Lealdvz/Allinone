@@ -241,6 +241,7 @@ function receberNotificacao(aba, dados) {
         lida: false,
     });
     if (mensagens.length > MAXIMO_MENSAGENS) mensagens = mensagens.slice(-MAXIMO_MENSAGENS);
+    atividade.set(chaveDaConversa(aba.conta.id, titulo), Date.now());
     salvarMensagens();
     enviarEstado();
 }
@@ -283,6 +284,7 @@ function sincronizarComLista(aba, leitura) {
         silenciada: c?.silenciada === true,
     }));
     aba.leitura = { quando: Date.now(), conversas: conversas.length, comNaoLidas: conversas.filter((c) => c.naoLidas).length };
+    guardarListaDaTelaUnica(aba, conversas);
     const limite = Date.now() - CARENCIA;
     let mudou = false;
     for (const { nome, previa, naoLidas, silenciada } of conversas) {
@@ -321,13 +323,20 @@ function sincronizarComLista(aba, leitura) {
     enviarEstado();
 }
 
-function lerListas() {
+const lerLista = (aba) =>
+    aba.encaixe ? aba.encaixe.lerConversas() : aba.view?.webContents.executeJavaScript(LER_CONVERSAS).catch(() => null);
+
+/** @param {(aba: object) => boolean} [filtro] só as abas que passarem (a tela única lê as dela mais vezes). */
+function lerListas(filtro = () => true) {
     for (const aba of abas.values()) {
+        if (!filtro(aba)) continue;
         void lerNumero(aba);
-        const leitura = aba.encaixe
-            ? aba.encaixe.lerConversas()
-            : aba.view?.webContents.executeJavaScript(LER_CONVERSAS).catch(() => null);
-        void Promise.resolve(leitura).then((resultado) => abas.get(aba.conta.id) === aba && sincronizarComLista(aba, resultado));
+        // Uma leitura por vez em cada aba, e nunca no meio de um clique da tela única ou do Claude.
+        if (aba.lendoLista) continue;
+        aba.lendoLista = true;
+        void naFila(aba, () => lerLista(aba))
+            .then((resultado) => abas.get(aba.conta.id) === aba && sincronizarComLista(aba, resultado))
+            .finally(() => (aba.lendoLista = false));
     }
 }
 
@@ -408,6 +417,104 @@ async function abrirConversaNaAba(wc, nome, ref) {
     }
 }
 
+// ---------- conversa aberta na página do serviço (tela única e Claude) ----------
+
+/** Roda comandos do protocolo de depuração na página da aba (cliques e teclas chegam como reais). */
+async function comDepurador(wc, funcao) {
+    const depurador = wc.debugger;
+    const jaLigado = depurador.isAttached();
+    if (!jaLigado) depurador.attach("1.3");
+    try {
+        return await funcao((metodo, parametros) => depurador.sendCommand(metodo, parametros));
+    } finally {
+        if (!jaLigado && depurador.isAttached()) depurador.detach();
+    }
+}
+
+/**
+ * A página do serviço, seja aba do Electron, seja o navegador encaixado (Google Chat): avaliar código nela e mandar
+ * cliques e teclas, sem mostrar a aba.
+ */
+function paginaDa(aba) {
+    if (aba.encaixe) {
+        return {
+            avaliar: (expressao) => aba.encaixe.avaliar(expressao),
+            comEntrada: (funcao) => funcao((metodo, parametros) => aba.encaixe.entrada(metodo, parametros)),
+        };
+    }
+    const wc = aba.view.webContents;
+    return {
+        avaliar: (expressao) => wc.executeJavaScript(expressao).catch(() => null),
+        comEntrada: (funcao) => comDepurador(wc, funcao),
+    };
+}
+
+/** Uma operação por vez em cada aba: duas ao mesmo tempo clicariam e digitariam na mesma página. */
+function naFila(aba, funcao) {
+    const vez = (aba.fila ?? Promise.resolve()).then(funcao);
+    aba.fila = vez.catch(() => undefined);
+    return vez;
+}
+
+async function clicar(enviar, { x, y }) {
+    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
+        await enviar("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    }
+}
+
+async function tecla(enviar, { shift = false } = {}) {
+    const base = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: shift ? 8 : 0 };
+    await enviar("Input.dispatchKeyEvent", { type: "keyDown", ...base, ...(shift ? {} : { text: "\r", unmodifiedText: "\r" }) });
+    await enviar("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
+
+const lerConversaAberta = (pagina, nome, limite) =>
+    pagina.avaliar(`${LER_CONVERSA_ABERTA}(${JSON.stringify(nome)}, ${limite})`);
+
+/**
+ * Abre a conversa na aba (sem trocar a aba que a pessoa está vendo) e devolve o que está na tela. Se ela já está
+ * aberta, só lê. Rode dentro de naFila.
+ */
+async function abrirConversa(aba, nome, limite) {
+    const pagina = paginaDa(aba);
+    let tela = await lerConversaAberta(pagina, nome, limite);
+    if (!tela?.confere) {
+        const ponto = await acharComEspera(() => pagina.avaliar(`${ACHAR_CONVERSA}(${JSON.stringify(nome)})`));
+        if (!ponto) throw new Error(`Não achei a conversa "${nome}" na lista de "${aba.conta.nome}".`);
+        await pagina.comEntrada((enviar) => clicar(enviar, ponto));
+        for (let i = 0; i < 10; i++) {
+            await pausa(400);
+            tela = await lerConversaAberta(pagina, nome, limite);
+            if (tela?.confere) break;
+        }
+    }
+    if (!tela?.confere) {
+        throw new Error(`Cliquei em "${nome}", mas a conversa aberta é "${tela?.titulo || "desconhecida"}". Nada foi feito.`);
+    }
+    return tela;
+}
+
+/** Digita e envia na conversa aberta (tela de abrirConversa). Rode dentro de naFila. Diz se a mensagem apareceu. */
+async function digitarEEnviar(aba, nome, tela, texto) {
+    if (!tela.caixa) throw new Error(`Não achei a caixa de digitar na conversa "${tela.titulo}". Nada foi enviado.`);
+    const pagina = paginaDa(aba);
+    await pagina.comEntrada(async (enviar) => {
+        await clicar(enviar, tela.caixa);
+        await pausa(200);
+        const linhas = texto.split(/\r?\n/);
+        for (const [i, linha] of linhas.entries()) {
+            if (i > 0) await tecla(enviar, { shift: true });
+            if (linha) await enviar("Input.insertText", { text: linha });
+        }
+        await pausa(300);
+        await tecla(enviar);
+    });
+    await pausa(1200);
+    const depois = await lerConversaAberta(pagina, nome, 8);
+    const ultima = normalizar(texto.split(/\r?\n/).at(-1));
+    return Boolean(depois?.mensagens?.some((m) => normalizar(m.texto).includes(ultima)));
+}
+
 // ---------- operações do Claude (MCP) ----------
 
 /** Conta que o Claude pediu, já conferida pela regra de acesso. */
@@ -427,52 +534,6 @@ const textoDoArgumento = (valor, nome, limite) => {
     if (texto.length > limite) throw new Error(`"${nome}" passa de ${limite} caracteres.`);
     return texto;
 };
-
-/** Roda comandos do protocolo de depuração na página da aba (cliques e teclas chegam como reais). */
-async function comDepurador(wc, funcao) {
-    const depurador = wc.debugger;
-    const jaLigado = depurador.isAttached();
-    if (!jaLigado) depurador.attach("1.3");
-    try {
-        return await funcao((metodo, parametros) => depurador.sendCommand(metodo, parametros));
-    } finally {
-        if (!jaLigado && depurador.isAttached()) depurador.detach();
-    }
-}
-
-async function clicar(enviar, { x, y }) {
-    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
-        await enviar("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
-    }
-}
-
-async function tecla(enviar, { shift = false } = {}) {
-    const base = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: shift ? 8 : 0 };
-    await enviar("Input.dispatchKeyEvent", { type: "keyDown", ...base, ...(shift ? {} : { text: "\r", unmodifiedText: "\r" }) });
-    await enviar("Input.dispatchKeyEvent", { type: "keyUp", ...base });
-}
-
-/** Abre a conversa na aba (sem trocar a aba que a pessoa está vendo) e devolve o que está na tela. */
-async function abrirParaClaude(aba, nome, limite) {
-    if (aba.encaixe) throw new Error(`Ler e enviar ainda não funciona no ${TIPOS[aba.conta.tipo].nome}; use listar_conversas e mensagens_recebidas.`);
-    const wc = aba.view.webContents;
-    const ler = () => wc.executeJavaScript(`${LER_CONVERSA_ABERTA}(${JSON.stringify(nome)}, ${limite})`).catch(() => null);
-    let tela = await ler();
-    if (!tela?.confere) {
-        const ponto = await acharComEspera(() => wc.executeJavaScript(`${ACHAR_CONVERSA}(${JSON.stringify(nome)})`));
-        if (!ponto) throw new Error(`Não achei a conversa "${nome}" na lista de "${aba.conta.nome}". Use o nome como aparece em listar_conversas.`);
-        await comDepurador(wc, (enviar) => clicar(enviar, ponto));
-        for (let i = 0; i < 10; i++) {
-            await pausa(400);
-            tela = await ler();
-            if (tela?.confere) break;
-        }
-    }
-    if (!tela?.confere) {
-        throw new Error(`Cliquei em "${nome}", mas a conversa aberta é "${tela?.titulo || "desconhecida"}". Nada foi feito.`);
-    }
-    return { wc, tela };
-}
 
 function listaDeContasParaClaude() {
     return config.contas.map((c) => {
@@ -497,9 +558,7 @@ async function executarParaClaude(ferramenta, argumentos) {
             return listaDeContasParaClaude();
         case "listar_conversas": {
             const aba = contaParaClaude(argumentos.conta);
-            const leitura = await (aba.encaixe
-                ? aba.encaixe.lerConversas()
-                : aba.view.webContents.executeJavaScript(LER_CONVERSAS).catch(() => null));
+            const leitura = await naFila(aba, () => lerLista(aba));
             if (!leitura) throw new Error(`A página de "${aba.conta.nome}" ainda não carregou (ou está sem login).`);
             return leitura.conversas;
         }
@@ -522,35 +581,22 @@ async function executarParaClaude(ferramenta, argumentos) {
         case "ler_conversa": {
             const aba = contaParaClaude(argumentos.conta);
             const nome = textoDoArgumento(argumentos.conversa, "conversa", 200);
-            const { tela } = await abrirParaClaude(aba, nome, limite);
+            const tela = await naFila(aba, () => abrirConversa(aba, nome, limite));
             return { conversa: tela.titulo, mensagens: tela.mensagens };
         }
         case "enviar_mensagem": {
             const aba = contaParaClaude(argumentos.conta);
             const nome = textoDoArgumento(argumentos.conversa, "conversa", 200);
             const texto = textoDoArgumento(argumentos.texto, "texto", 4000);
-            const { wc, tela } = await abrirParaClaude(aba, nome, 5);
-            if (!tela.caixa) throw new Error(`Não achei a caixa de digitar na conversa "${tela.titulo}". Nada foi enviado.`);
-            await comDepurador(wc, async (enviar) => {
-                await clicar(enviar, tela.caixa);
-                await pausa(200);
-                const linhas = texto.split(/\r?\n/);
-                for (const [i, linha] of linhas.entries()) {
-                    if (i > 0) await tecla(enviar, { shift: true });
-                    if (linha) await enviar("Input.insertText", { text: linha });
-                }
-                await pausa(300);
-                await tecla(enviar);
+            return naFila(aba, async () => {
+                const tela = await abrirConversa(aba, nome, 5);
+                const apareceu = await digitarEEnviar(aba, nome, tela, texto);
+                return {
+                    conta: aba.conta.id,
+                    conversa: tela.titulo,
+                    enviada: apareceu ? "sim" : "não confirmada (a mensagem não apareceu na conversa ainda; confira com ler_conversa)",
+                };
             });
-            await pausa(1200);
-            const depois = await wc.executeJavaScript(`${LER_CONVERSA_ABERTA}(${JSON.stringify(nome)}, 5)`).catch(() => null);
-            const ultima = normalizar(texto.split(/\r?\n/).at(-1));
-            const apareceu = Boolean(depois?.mensagens?.some((m) => normalizar(m.texto).includes(ultima)));
-            return {
-                conta: aba.conta.id,
-                conversa: tela.titulo,
-                enviada: apareceu ? "sim" : "não confirmada (a mensagem não apareceu na conversa ainda; confira com ler_conversa)",
-            };
         }
         default:
             throw new Error(`Ferramenta desconhecida: ${ferramenta}`);
@@ -567,6 +613,178 @@ async function limparMensagens() {
     mensagens = [];
     salvarMensagens();
     enviarEstado();
+}
+
+// ---------- tela única de conversas (WhatsApp e Google Chat juntos) ----------
+
+/** Aba da tela única: as conversas novas e não lidas do WhatsApp (todas as contas) e do Google Chat. */
+const CONVERSAS = "conversas";
+const TIPOS_DA_TELA_UNICA = new Set(["whatsapp", "googlechat"]);
+const daTelaUnica = (aba) => TIPOS_DA_TELA_UNICA.has(aba.conta.tipo);
+const UM_DIA = 24 * 60 * 60 * 1000;
+/** Quanto tempo a conversa fica na lista depois da última novidade ou de a pessoa abrir. */
+const PERMANENCIA = 12 * 60 * 60 * 1000;
+
+const chaveDaConversa = (conta, nome) => `${conta}|${normalizar(nome)}`;
+/** Conversa -> quando teve novidade por último (mensagem, contador que subiu, prévia que mudou). */
+const atividade = new Map();
+/** Conversa -> não lidas que o serviço ainda mostrava quando a pessoa abriu na tela única. */
+const vistas = new Map();
+/** Conversa -> quando a pessoa abriu na tela única. */
+const abertasAqui = new Map();
+/** Conversa aberta na tela única: { conta, nome }. */
+let aberta = null;
+let ultimaConversaEnviada = "";
+/** @type {WebContentsView} */
+let unificada;
+
+/** A etiqueta que diz de onde é a conversa: no WhatsApp, empresarial ou particular. */
+function etiquetaDa(conta) {
+    if (conta.tipo === "googlechat") return { texto: "Google Chat", tipo: "gc" };
+    if (conta.uso === "empresarial") return { texto: "Empresarial", tipo: "empresarial" };
+    if (conta.uso === "particular") return { texto: "Particular", tipo: "particular" };
+    return { texto: conta.nome, tipo: "sem-uso" };
+}
+
+/** Guarda a lista lida do serviço e nota o que mudou nela, para ordenar a tela única pela novidade. */
+function guardarListaDaTelaUnica(aba, conversas) {
+    if (!daTelaUnica(aba)) return;
+    const antes = new Map((aba.conversas ?? []).map((c) => [normalizar(c.nome), c]));
+    const agora = Date.now();
+    conversas.forEach((c, posicao) => {
+        if (!c.nome) return;
+        const chave = chaveDaConversa(aba.conta.id, c.nome);
+        const anterior = antes.get(normalizar(c.nome));
+        // Primeira leitura: a ordem da lista do serviço vale como ordem de novidade.
+        if (!atividade.has(chave)) atividade.set(chave, aba.conversas ? agora : agora - posicao * 60_000);
+        else if (anterior && (c.naoLidas > anterior.naoLidas || (c.previa && c.previa !== anterior.previa))) atividade.set(chave, agora);
+        // Lida no celular ou na própria aba: o desconto de "vista aqui" não vale mais.
+        if (!c.naoLidas) vistas.delete(chave);
+    });
+    aba.conversas = conversas;
+    enviarListaUnificada();
+}
+
+function listaUnificada() {
+    const agora = Date.now();
+    const itens = [];
+    for (const conta of config.contas) {
+        const aba = abas.get(conta.id);
+        if (!aba || !daTelaUnica(aba)) continue;
+        const etiqueta = etiquetaDa(conta);
+        const base = { conta: conta.id, nomeConta: conta.nome, etiqueta, cor: TIPOS[conta.tipo].cor, sigla: TIPOS[conta.tipo].sigla };
+        const daConta = mensagens.filter((m) => m.conta === conta.id && m.titulo);
+        const fotoDe = (nome) => daConta.findLast((m) => m.icone && normalizar(m.titulo) === normalizar(nome))?.icone ?? "";
+        const vistosNaLista = new Set();
+        for (const c of aba.conversas ?? []) {
+            if (!c.nome) continue;
+            const chave = chaveDaConversa(conta.id, c.nome);
+            vistosNaLista.add(normalizar(c.nome));
+            const naoLidas = Math.max(0, c.naoLidas - (vistas.get(chave) ?? 0));
+            const ehAberta = aberta?.conta === conta.id && normalizar(aberta.nome) === normalizar(c.nome);
+            const recente = Math.max(atividade.get(chave) ?? 0, abertasAqui.get(chave) ?? 0) > agora - PERMANENCIA;
+            const avisou = daConta.some((m) => m.quando > agora - UM_DIA && normalizar(m.titulo) === normalizar(c.nome));
+            if (!naoLidas && !ehAberta && !(recente && (avisou || abertasAqui.has(chave)))) continue;
+            itens.push({ ...base, nome: c.nome, previa: c.previa, naoLidas, silenciada: c.silenciada, quando: atividade.get(chave) ?? 0, foto: fotoDe(c.nome) });
+        }
+        // Mensagem que chegou por notificação de conversa que a lista do serviço ainda não mostrou.
+        for (let i = daConta.length - 1; i >= 0; i--) {
+            const m = daConta[i];
+            if (m.quando <= agora - UM_DIA || vistosNaLista.has(normalizar(m.titulo))) continue;
+            vistosNaLista.add(normalizar(m.titulo));
+            itens.push({ ...base, nome: m.titulo, previa: m.corpo, naoLidas: m.lida ? 0 : 1, quando: m.quando, foto: m.icone ?? "" });
+        }
+    }
+    return itens.sort((a, b) => b.quando - a.quando);
+}
+
+function enviarListaUnificada() {
+    if (!unificada || unificada.webContents.isLoading()) return;
+    unificada.webContents.send("lista", { itens: listaUnificada(), aberta });
+}
+
+/** A pessoa abriu uma conversa na tela única: abre na aba do serviço, por trás, e mostra aqui. */
+function abrirNaTelaUnica(contaId, nome) {
+    const aba = abas.get(contaId);
+    if (!aba || !daTelaUnica(aba)) return;
+    aberta = { conta: contaId, nome };
+    ultimaConversaEnviada = "";
+    const chave = chaveDaConversa(contaId, nome);
+    abertasAqui.set(chave, Date.now());
+    const naLista = aba.conversas?.find((c) => normalizar(c.nome) === normalizar(nome));
+    vistas.set(chave, naLista?.naoLidas ?? 0);
+    let mudou = false;
+    for (const m of mensagens) {
+        if (m.conta === contaId && !m.lida && normalizar(m.titulo) === normalizar(nome)) {
+            m.lida = true;
+            mudou = true;
+        }
+    }
+    if (mudou) salvarMensagens();
+    unificada.webContents.send("conversa", { ...cabecalhoDa(aba, nome), carregando: true, mensagens: [] });
+    enviarEstado();
+    void atualizarConversaAberta();
+}
+
+const cabecalhoDa = (aba, nome) => ({
+    conta: aba.conta.id,
+    nome,
+    nomeConta: aba.conta.nome,
+    etiqueta: etiquetaDa(aba.conta),
+    cor: TIPOS[aba.conta.tipo].cor,
+    sigla: TIPOS[aba.conta.tipo].sigla,
+    foto: mensagens.findLast((m) => m.conta === aba.conta.id && m.icone && normalizar(m.titulo) === normalizar(nome))?.icone ?? "",
+});
+
+/** Lê de novo a conversa aberta (e reabre na aba do serviço, se a página mudou de conversa). */
+async function atualizarConversaAberta() {
+    const alvo = aberta;
+    const aba = alvo && abas.get(alvo.conta);
+    if (!aba || aba.atualizandoTelaUnica) return;
+    aba.atualizandoTelaUnica = true;
+    let conteudo;
+    try {
+        const tela = await naFila(aba, () => abrirConversa(aba, alvo.nome, 60));
+        conteudo = { ...cabecalhoDa(aba, alvo.nome), mensagens: tela.mensagens, podeEnviar: Boolean(tela.caixa) };
+    } catch (erro) {
+        conteudo = { ...cabecalhoDa(aba, alvo.nome), mensagens: [], erro: erro instanceof Error ? erro.message : String(erro) };
+    } finally {
+        aba.atualizandoTelaUnica = false;
+    }
+    if (aberta !== alvo) return;
+    const texto = JSON.stringify(conteudo);
+    if (texto === ultimaConversaEnviada) return;
+    ultimaConversaEnviada = texto;
+    unificada.webContents.send("conversa", conteudo);
+}
+
+async function enviarNaTelaUnica({ id, conta, nome, texto }) {
+    const aba = abas.get(conta);
+    const responder = (dados) => unificada.webContents.send("envio", { id, ...dados });
+    if (!aba || !daTelaUnica(aba)) return responder({ ok: false, erro: "Conta não encontrada." });
+    try {
+        const apareceu = await naFila(aba, async () => {
+            const tela = await abrirConversa(aba, nome, 5);
+            return digitarEEnviar(aba, nome, tela, texto);
+        });
+        responder({ ok: true, confirmada: apareceu });
+        atividade.set(chaveDaConversa(conta, nome), Date.now());
+        abertasAqui.set(chaveDaConversa(conta, nome), Date.now());
+    } catch (erro) {
+        responder({ ok: false, erro: erro instanceof Error ? erro.message : String(erro) });
+    }
+    ultimaConversaEnviada = "";
+    void atualizarConversaAberta();
+    enviarListaUnificada();
+}
+
+const totalDaTelaUnica = () => listaUnificada().reduce((soma, item) => soma + (item.naoLidas && !item.silenciada ? 1 : 0), 0);
+
+/** Enquanto a tela única está à vista, a conversa aberta e as listas são relidas mais vezes. */
+function vigiarTelaUnica() {
+    const aVista = () => config.ativa === CONVERSAS && janela.isVisible() && !janela.isMinimized();
+    setInterval(() => aVista() && void atualizarConversaAberta(), 2000);
+    setInterval(() => aVista() && lerListas(daTelaUnica), 5000);
 }
 
 // ---------- abas dos serviços ----------
@@ -647,6 +865,8 @@ function criarAba(conta) {
             sandbox: true,
             nodeIntegration: false,
             spellcheck: true,
+            // A tela única lê e responde por esta aba enquanto ela está escondida: sem freio de página em segundo plano.
+            backgroundThrottling: !TIPOS_DA_TELA_UNICA.has(conta.tipo),
         },
     });
     const wc = view.webContents;
@@ -683,20 +903,27 @@ function mostrar(id, { focar = true } = {}) {
     const destino = abas.get(id);
     // Sem Edge nem Chrome, o serviço encaixado abre no navegador padrão.
     if (destino?.encaixe && !Encaixe.disponivel()) return abrirNoNavegador(TIPOS[destino.conta.tipo].url);
-    if (id !== TODAS && !destino) id = TODAS;
+    if (id !== TODAS && id !== CONVERSAS && !destino) id = TODAS;
+    // Todas e a tela única são páginas do próprio programa, não de um serviço.
+    const painel = id === TODAS ? caixa : id === CONVERSAS ? unificada : null;
     config.ativa = id;
     for (const [idAba, aba] of abas) {
         aba.view?.setVisible(idAba === id || aba.aquecendo);
         if (aba.encaixe && idAba !== id) aba.encaixe.esconder();
     }
     caixa.setVisible(id === TODAS);
+    unificada.setVisible(id === CONVERSAS);
     // A que aparece fica por cima das abas que ainda estão sendo aquecidas.
-    janela.contentView.addChildView(id === TODAS ? caixa : destino.view ?? caixa);
+    janela.contentView.addChildView(painel ?? destino.view ?? caixa);
     posicionar();
-    if (destino?.encaixe && id !== TODAS) destino.encaixe.mostrar(areaFisica());
-    if (focar) (id === TODAS ? caixa : abas.get(id).view)?.webContents.focus();
+    if (destino?.encaixe && !painel) destino.encaixe.mostrar(areaFisica());
+    if (focar) (painel ?? destino.view)?.webContents.focus();
     salvarConfig();
     enviarEstado();
+    if (id === CONVERSAS) {
+        lerListas(daTelaUnica);
+        void atualizarConversaAberta();
+    }
 }
 
 function posicionar() {
@@ -704,6 +931,7 @@ function posicionar() {
     const conteudo = { x: LARGURA_BARRA, y: 0, width: Math.max(0, width - LARGURA_BARRA), height };
     barra.setBounds({ x: 0, y: 0, width: LARGURA_BARRA, height });
     caixa.setBounds(conteudo);
+    unificada.setBounds(conteudo);
     for (const { view } of abas.values()) view?.setBounds(conteudo);
     abas.get(config.ativa)?.encaixe?.posicionar(areaFisica());
 }
@@ -725,7 +953,8 @@ function enviarEstado() {
     }));
     const total = contas.reduce((soma, c) => soma + c.naoLidas, 0);
     const novas = mensagens.filter((m) => !m.lida).length;
-    barra.webContents.send("estado", { contas, ativa: config.ativa, novas });
+    barra.webContents.send("estado", { contas, ativa: config.ativa, novas, conversas: totalDaTelaUnica() });
+    enviarListaUnificada();
     caixa.webContents.send("mensagens", {
         mensagens: mensagens.map((m) => ({ ...m, ...TIPOS[m.tipo], url: undefined, origens: undefined })),
         contas,
@@ -1008,6 +1237,20 @@ function criarJanela() {
     caixa.webContents.on("did-finish-load", enviarEstado);
     void caixa.webContents.loadFile(path.join(__dirname, "caixa", "index.html"));
 
+    unificada = new WebContentsView({
+        webPreferences: { preload: path.join(__dirname, "conversas", "preload.js"), contextIsolation: true, sandbox: true, spellcheck: true },
+    });
+    unificada.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    unificada.webContents.on("will-navigate", (evento) => evento.preventDefault());
+    unificada.setVisible(false);
+    janela.contentView.addChildView(unificada);
+    unificada.webContents.on("did-finish-load", () => {
+        enviarListaUnificada();
+        ultimaConversaEnviada = "";
+        void atualizarConversaAberta();
+    });
+    void unificada.webContents.loadFile(path.join(__dirname, "conversas", "index.html"));
+
     for (const conta of config.contas) criarAba(conta);
     mostrar(config.ativa ?? TODAS);
 
@@ -1031,7 +1274,7 @@ function criarJanela() {
  * escolher imagem) e o navegador encaixado do Google Chat, com os menus dele, contam como a mesma janela.
  */
 function voltarParaTodasSeSaiu() {
-    if (!config.voltarParaTodas || saindo || config.ativa === TODAS || janela.isFocused()) return;
+    if (!config.voltarParaTodas || saindo || config.ativa === TODAS || config.ativa === CONVERSAS || janela.isFocused()) return;
     const pid = processoEmPrimeiroPlano();
     if (!pid || pid === process.pid) return;
     if ([...abas.values()].some((aba) => aba.encaixe?.processo?.pid === pid)) return;
@@ -1089,6 +1332,25 @@ ipcMain.on("configurar", (evento, opcoes) => {
 const daCaixa = (evento) => evento.sender === caixa?.webContents;
 const abaDoRemetente = (evento) => [...abas.values()].find((a) => a.view?.webContents === evento.sender);
 
+const daTela = (evento) => evento.sender === unificada?.webContents;
+const textoValido = (valor, limite) => typeof valor === "string" && valor.trim().length > 0 && valor.length <= limite;
+ipcMain.on("tela-abrir", (evento, conta, nome) => {
+    if (daTela(evento) && textoValido(conta, 60) && textoValido(nome, 200)) abrirNaTelaUnica(conta, nome);
+});
+ipcMain.on("tela-fechar", (evento) => {
+    if (!daTela(evento)) return;
+    aberta = null;
+    enviarListaUnificada();
+});
+ipcMain.on("tela-enviar", (evento, pedido) => {
+    const valido = textoValido(pedido?.id, 60) && textoValido(pedido?.conta, 60) && textoValido(pedido?.nome, 200) && textoValido(pedido?.texto, 4000);
+    if (daTela(evento) && valido) void enviarNaTelaUnica(pedido);
+});
+// Foto, áudio e o resto que a tela única não mostra: abre a aba do serviço, já na conversa.
+ipcMain.on("tela-abrir-aba", (evento, conta) => {
+    if (daTela(evento) && typeof conta === "string" && abas.has(conta)) mostrar(conta);
+});
+
 ipcMain.on("abrir-mensagem", (evento, ids) => {
     const valido = Array.isArray(ids) && ids.length > 0 && ids.length <= MAXIMO_MENSAGENS && ids.every((id) => typeof id === "string");
     if (daCaixa(evento) && valido) abrirMensagem(ids);
@@ -1131,6 +1393,7 @@ app.whenReady().then(() => {
     criarJanela();
     criarBandeja();
     setInterval(lerListas, INTERVALO_LEITURA);
+    vigiarTelaUnica();
     ponte = new PonteMcp({ arquivo: path.join(app.getPath("userData"), "mcp.json"), executar: executarParaClaude });
     ponte.iniciar();
 });
