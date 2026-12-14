@@ -34,7 +34,7 @@ cada notificação das páginas do Chat e libera as notificações para elas. Os
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.
 
-- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.12.1.exe`. O Windows
+- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.13.0.exe`. O Windows
   pode avisar que o editor é desconhecido, porque o instalador não tem assinatura digital.
 - **Todas as mensagens (☰):** uma caixa de entrada única. Cada mensagem nova aparece com o selo e a cor
   do serviço de onde veio (WA, TG, IG, FB, GC), e dá para filtrar por serviço. Clicar numa mensagem abre a aba do
@@ -55,6 +55,10 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
     Discord e Slack, que não mostram hora na lista, ficam só com as notificações. **Leitura das listas…**, no
     menu do ícone da bandeja, mostra quantas conversas o programa consegue ler em cada serviço;
   - com a prévia do texto desligada no serviço, aparece só o aviso genérico.
+
+  Ao sair da janela para outro programa, ela volta sozinha para Todas, e você encontra as mensagens novas ao
+  voltar. Diálogos do próprio programa e os menus do Google Chat não contam como sair. Para desligar, desmarque
+  **Voltar para Todas ao sair da janela** no menu do ícone da bandeja.
 
   Para não perder o que chega com o computador ligado, marque **Iniciar com o Windows** no menu do ícone da
   bandeja: o programa abre escondido na bandeja ao entrar no Windows.

@@ -3,7 +3,7 @@ const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { ACHAR_CONVERSA, LER_CONVERSAS, acharComEspera } = require("./conversa");
-const { Encaixe } = require("./encaixe");
+const { Encaixe, processoEmPrimeiroPlano } = require("./encaixe");
 const { TIPOS, naoLidasDoTitulo } = require("./servicos");
 
 const LARGURA_BARRA = 72;
@@ -52,10 +52,18 @@ function lerConfig() {
                       ...(imagemValida(imagem) ? { imagem } : {}),
                   }))
             : [];
-        return { contas, ativa: typeof lido.ativa === "string" ? lido.ativa : null };
+        return {
+            contas,
+            ativa: typeof lido.ativa === "string" ? lido.ativa : null,
+            voltarParaTodas: lido.voltarParaTodas !== false,
+        };
     } catch {
         const iniciais = Object.entries(TIPOS).filter(([, t]) => !t.opcional);
-        return { contas: iniciais.map(([tipo, t]) => ({ id: `${tipo}-1`, tipo, nome: t.nome })), ativa: null };
+        return {
+            contas: iniciais.map(([tipo, t]) => ({ id: `${tipo}-1`, tipo, nome: t.nome })),
+            ativa: null,
+            voltarParaTodas: true,
+        };
     }
 }
 
@@ -397,7 +405,8 @@ function criarAba(conta) {
     abas.set(conta.id, aba);
 }
 
-function mostrar(id) {
+/** @param {{ focar?: boolean }} [opcoes] focar: false para não puxar o teclado (a janela está sem foco). */
+function mostrar(id, { focar = true } = {}) {
     const destino = abas.get(id);
     // Sem Edge nem Chrome, o serviço encaixado abre no navegador padrão.
     if (destino?.encaixe && !Encaixe.disponivel()) return abrirNoNavegador(TIPOS[destino.conta.tipo].url);
@@ -412,7 +421,7 @@ function mostrar(id) {
     janela.contentView.addChildView(id === TODAS ? caixa : destino.view ?? caixa);
     posicionar();
     if (destino?.encaixe && id !== TODAS) destino.encaixe.mostrar(areaFisica());
-    (id === TODAS ? caixa : abas.get(id).view)?.webContents.focus();
+    if (focar) (id === TODAS ? caixa : abas.get(id).view)?.webContents.focus();
     salvarConfig();
     enviarEstado();
 }
@@ -705,12 +714,25 @@ function criarJanela() {
     // Ao passar para um monitor com outra escala, a área em pixels físicos muda.
     janela.on("moved", posicionar);
     janela.on("focus", () => janela.flashFrame(false));
+    janela.on("blur", () => setTimeout(voltarParaTodasSeSaiu, 400));
     // Fechar só esconde: o programa segue na bandeja recebendo as notificações.
     janela.on("close", (evento) => {
         if (saindo) return;
         evento.preventDefault();
         janela.hide();
     });
+}
+
+/**
+ * A pessoa foi para outro programa: a janela volta para Todas. Diálogos do próprio programa (renomear, Sobre,
+ * escolher imagem) e o navegador encaixado do Google Chat, com os menus dele, contam como a mesma janela.
+ */
+function voltarParaTodasSeSaiu() {
+    if (!config.voltarParaTodas || saindo || config.ativa === TODAS || janela.isFocused()) return;
+    const pid = processoEmPrimeiroPlano();
+    if (!pid || pid === process.pid) return;
+    if ([...abas.values()].some((aba) => aba.encaixe?.processo?.pid === pid)) return;
+    mostrar(TODAS, { focar: false });
 }
 
 function criarBandeja() {
@@ -721,6 +743,15 @@ function criarBandeja() {
             { label: "Abrir AppMensagens", click: mostrarJanela },
             { label: "Sobre o AppMensagens", click: () => (mostrarJanela(), abrirSobre()) },
             { type: "separator" },
+            {
+                label: "Voltar para Todas ao sair da janela",
+                type: "checkbox",
+                checked: config.voltarParaTodas,
+                click: (item) => {
+                    config.voltarParaTodas = item.checked;
+                    salvarConfig();
+                },
+            },
             {
                 label: "Iniciar com o Windows",
                 type: "checkbox",

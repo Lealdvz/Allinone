@@ -29,6 +29,7 @@ function api() {
         PostMessageW: user32.func("bool __stdcall PostMessageW(intptr_t janela, uint32_t mensagem, uintptr_t w, intptr_t l)"),
         AttachThreadInput: user32.func("int __stdcall AttachThreadInput(uint32_t de, uint32_t para, int juntar)"),
         SetFocus: user32.func("intptr_t __stdcall SetFocus(intptr_t janela)"),
+        GetForegroundWindow: user32.func("intptr_t __stdcall GetForegroundWindow()"),
     };
     return win32;
 }
@@ -319,4 +320,18 @@ class Encaixe {
     }
 }
 
-module.exports = { Encaixe };
+/** Processo dono da janela em primeiro plano no Windows; 0 se não der para saber. */
+function processoEmPrimeiroPlano() {
+    try {
+        const w = api();
+        const janela = w.GetForegroundWindow();
+        if (!janela) return 0;
+        const pid = [0];
+        w.GetWindowThreadProcessId(janela, pid);
+        return pid[0];
+    } catch {
+        return 0;
+    }
+}
+
+module.exports = { Encaixe, processoEmPrimeiroPlano };
