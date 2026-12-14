@@ -379,6 +379,13 @@ function abrirMensagem(ids) {
         for (const m of naoLidas) m.lida = true;
         salvarMensagens();
     }
+    // WhatsApp e Google Chat abrem na tela única, para responder sem sair dela; os outros, na aba do serviço.
+    if (daTelaUnica(aba) && mensagem.titulo) {
+        mostrar(CONVERSAS);
+        unificada.webContents.send("abrir-aqui", { conta: aba.conta.id, nome: mensagem.titulo });
+        abrirNaTelaUnica(aba.conta.id, mensagem.titulo);
+        return;
+    }
     mostrar(aba.conta.id);
     if (aba.encaixe) void aba.encaixe.abrirConversa(mensagem.titulo, mensagem.ref);
     else void abrirConversaNaAba(aba.view.webContents, mensagem.titulo, mensagem.ref);

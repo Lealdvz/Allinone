@@ -3,7 +3,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("tela", {
     aoMudarLista: (funcao) => ipcRenderer.on("lista", (_evento, dados) => funcao(dados)),
     aoMudarConversa: (funcao) => ipcRenderer.on("conversa", (_evento, dados) => funcao(dados)),
-    aoEnviar: (funcao) => ipcRenderer.on("envio", (_evento, dados) => funcao(dados)),
+    aoAbrirDeFora: (funcao) => ipcRenderer.on("abrir-aqui", (_evento, dados) => funcao(dados)),
+    aoEnviar:(funcao) => ipcRenderer.on("envio", (_evento, dados) => funcao(dados)),
     abrir: (conta, nome) => ipcRenderer.send("tela-abrir", conta, nome),
     fechar: () => ipcRenderer.send("tela-fechar"),
     enviar: (pedido) => ipcRenderer.send("tela-enviar", pedido),

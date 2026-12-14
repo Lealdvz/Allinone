@@ -52,7 +52,8 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
   - **Google Chat:** a leitura é por linhas de texto, sem separar quem escreveu.
   - Os outros serviços não entram nesta tela.
 - **Todas as mensagens (☰):** uma caixa de entrada única. Cada mensagem nova aparece com o selo e a cor
-  do serviço de onde veio (WA, TG, IG, FB, GC), e dá para filtrar por serviço. Clicar numa mensagem abre a aba do
+  do serviço de onde veio (WA, TG, IG, FB, GC), e dá para filtrar por serviço. Clicar numa mensagem do WhatsApp
+  ou do Google Chat abre a conversa na tela Conversas, para responder ali. Nos outros serviços, abre a aba do
   serviço e a conversa do contato: o programa procura o nome dele na lista de conversas, rolando a lista se
   precisar, e clica nele. Se o nome não estiver na lista (por exemplo, quando a notificação traz um título
   diferente do nome da conversa), repete o clique na notificação original, o que só funciona enquanto a página

@@ -113,6 +113,18 @@ function abrirItem(li) {
 }
 
 lista.addEventListener("click", (evento) => abrirItem(evento.target.closest(".item")));
+
+// Aberta de fora (clique numa mensagem em Todas): o programa já pediu a conversa, aqui só passa a mostrá-la.
+window.tela.aoAbrirDeFora(({ conta, nome }) => {
+    guardarRascunho();
+    aberta = { conta, nome };
+    conversa = null;
+    texto.value = rascunhos.get(chave(conta, nome)) ?? "";
+    desenharLista();
+    desenharConversa({ rolar: true });
+    ajustarAltura();
+    texto.focus();
+});
 lista.addEventListener("keydown", (evento) => {
     const atual = evento.target.closest(".item");
     if (!atual) return;
