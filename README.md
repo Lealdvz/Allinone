@@ -13,8 +13,8 @@ O projeto tem dois jeitos de juntar os mensageiros:
 Cada serviço (WhatsApp, Telegram, Instagram e Messenger) abre a versão web oficial numa aba. O login é
 o de sempre (no WhatsApp, ler o QR code) e fica guardado só neste computador. O Signal fica de fora porque
 não tem versão web.
-O botão **i**, no pé da barra lateral (ou **Sobre o AppMensagens**, no ícone da bandeja), mostra a versão e o
-desenvolvedor: Ivonei Schmitz, © 2026, todos os direitos reservados.
+A engrenagem, no pé da barra lateral (ou **Configurações…**, no ícone da bandeja), abre as configurações e mostra
+a versão e o desenvolvedor: Ivonei Schmitz, © 2026, todos os direitos reservados.
 Discord, Slack e Microsoft Teams também abrem em aba, mas não vêm na primeira abertura: adicione pelo botão
 **+**. O Teams abre o endereço de conta corporativa ou de estudante (teams.microsoft.com); no Slack, o login
 por e-mail funciona, mas "Entrar com o Google" esbarra no mesmo bloqueio do Google a navegadores embutidos.
@@ -34,7 +34,7 @@ cada notificação das páginas do Chat e libera as notificações para elas. Os
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.
 
-- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.13.1.exe`. O Windows
+- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.14.0.exe`. O Windows
   pode avisar que o editor é desconhecido, porque o instalador não tem assinatura digital.
 - **Todas as mensagens (☰):** uma caixa de entrada única. Cada mensagem nova aparece com o selo e a cor
   do serviço de onde veio (WA, TG, IG, FB, GC), e dá para filtrar por serviço. Clicar numa mensagem abre a aba do
@@ -57,11 +57,12 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
   - com a prévia do texto desligada no serviço, aparece só o aviso genérico.
 
   A cada mensagem nova, o botão do programa na barra de tarefas pisca até você voltar para a janela (com a
-  janela fechada na bandeja não há botão para piscar; fica o aviso do Windows).
+  janela fechada na bandeja não há botão para piscar; fica o aviso do Windows). Conversa silenciada no serviço
+  (o sino cortado na lista do WhatsApp) entra em Todas, mas não faz piscar.
 
   Ao sair da janela para outro programa, ela volta sozinha para Todas, e você encontra as mensagens novas ao
   voltar. Diálogos do próprio programa e os menus do Google Chat não contam como sair. Para desligar, desmarque
-  **Voltar para Todas ao sair da janela** no menu do ícone da bandeja.
+  **Voltar para Todas as mensagens automaticamente** nas configurações (a engrenagem).
 
   Para não perder o que chega com o computador ligado, marque **Iniciar com o Windows** no menu do ícone da
   bandeja: o programa abre escondido na bandeja ao entrar no Windows.

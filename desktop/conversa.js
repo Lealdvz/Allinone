@@ -143,7 +143,14 @@ const LER_CONVERSAS = `(() => {
                 if (comFundo) { naoLidas = parseInt(limpar(el.textContent), 10); break; }
             }
             const previa = partes.slice(1).find((t) => t !== nome) ?? "";
-            conversas.push({ nome, previa, naoLidas });
+            // Silenciada: o ícone do sino cortado (data-icon \"muted\" no WhatsApp) ou o rótulo de acessibilidade.
+            const silenciada = [...linha.querySelectorAll("[data-icon], [aria-label], [title]")].some(
+                (el) =>
+                    /mute|silenc/i.test(el.getAttribute("data-icon") ?? "") ||
+                    /^((conversa|grupo|chat) )?(silenciad[ao]|muted)$/i.test(limpar(el.getAttribute("aria-label"))) ||
+                    /^((conversa|grupo|chat) )?(silenciad[ao]|muted)$/i.test(limpar(el.getAttribute("title"))),
+            );
+            conversas.push({ nome, previa, naoLidas, silenciada });
             if (conversas.length >= 80) break;
         }
         if (conversas.length) break;

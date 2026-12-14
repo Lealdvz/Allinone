@@ -1,0 +1,21 @@
+:root { color-scheme: light dark; --fundo: #ffffff; --texto: #1f2937; --borda: #e5e7eb; --suave: #6b7280; --destaque: #5b8def; }
+@media (prefers-color-scheme: dark) { :root { --fundo: #161b22; --texto: #c9d1d9; --borda: #30363d; --suave: #8b949e; } }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--fundo); color: var(--texto); font: 14px "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+main { display: flex; flex-direction: column; gap: 14px; padding: 18px 22px; }
+h1 { margin: 0; font-size: 18px; }
+section { border: 1px solid var(--borda); border-radius: 10px; padding: 12px 14px; }
+.opcao { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.opcao input { margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--destaque); cursor: pointer; flex: none; }
+.opcao span { display: flex; flex-direction: column; gap: 3px; }
+small { color: var(--suave); font-size: 12px; line-height: 1.4; }
+.sobre { display: flex; gap: 12px; align-items: center; }
+.sobre p { margin: 3px 0 0; }
+.suave { color: var(--suave); font-size: 12px; }
+.botoes { display: flex; justify-content: flex-end; }
+button {
+    padding: 7px 22px; border: 1px solid var(--destaque); border-radius: 8px;
+    background: var(--destaque); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+}

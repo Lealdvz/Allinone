@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'" />
+    <link rel="stylesheet" href="estilo.css" />
+    <title>Configurações</title>
+  </head>
+  <body>
+    <main>
+      <h1>Configurações</h1>
+      <section>
+        <label class="opcao">
+          <input type="checkbox" id="voltarParaTodas" />
+          <span>
+            <strong>Voltar para Todas as mensagens automaticamente</strong>
+            <small>Ao sair da janela para outro programa, ela volta para a caixa Todas, e você encontra as mensagens novas ao voltar.</small>
+          </span>
+        </label>
+      </section>
+      <section class="sobre">
+        <img src="../icone.png" alt="" width="40" height="40" />
+        <div>
+          <strong>AppMensagens</strong> <span id="versao" class="suave"></span>
+          <p>Desenvolvedor: <strong>Ivonei Schmitz</strong></p>
+          <p class="suave">© 2026 Ivonei Schmitz. Todos os direitos reservados.</p>
+        </div>
+      </section>
+      <div class="botoes"><button id="fechar" class="principal">Fechar</button></div>
+    </main>
+    <script src="configuracoes.js"></script>
+  </body>
+</html>

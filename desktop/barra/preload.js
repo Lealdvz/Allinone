@@ -5,5 +5,5 @@ contextBridge.exposeInMainWorld("appMensagens", {
     selecionar: (id) => ipcRenderer.send("selecionar", id),
     menuDaConta: (id) => ipcRenderer.send("menu-da-conta", id),
     adicionar: () => ipcRenderer.send("adicionar"),
-    sobre: () => ipcRenderer.send("sobre"),
+    configuracoes: () => ipcRenderer.send("configuracoes"),
 });

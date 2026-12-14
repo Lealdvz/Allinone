@@ -23,7 +23,6 @@ let barra;
 let caixa;
 let bandeja;
 let saindo = false;
-let totalAnterior = 0;
 let novasAnteriores = 0;
 /** id da conta -> { conta, view, naoLidas } */
 const abas = new Map();
@@ -161,11 +160,12 @@ function sincronizarComLista(aba, leitura) {
         nome: textoLimitado(c?.nome, 200),
         previa: textoLimitado(c?.previa, 2000),
         naoLidas: Math.max(0, Math.min(9999, Number.parseInt(c?.naoLidas, 10) || 0)),
+        silenciada: c?.silenciada === true,
     }));
     aba.leitura = { quando: Date.now(), conversas: conversas.length, comNaoLidas: conversas.filter((c) => c.naoLidas).length };
     const limite = Date.now() - CARENCIA;
     let mudou = false;
-    for (const { nome, previa, naoLidas } of conversas) {
+    for (const { nome, previa, naoLidas, silenciada } of conversas) {
         if (!nome) continue;
         const daConversa = mensagens.filter((m) => m.conta === aba.conta.id && normalizar(m.titulo) === normalizar(nome));
         if (!naoLidas) {
@@ -190,6 +190,8 @@ function sincronizarComLista(aba, leitura) {
             icone: "",
             quando: Date.now(),
             lida: false,
+            // Conversa silenciada no serviço entra em Todas, mas não faz piscar a barra de tarefas.
+            ...(silenciada ? { silenciada: true } : {}),
         });
         mudou = true;
     }
@@ -436,6 +438,8 @@ function posicionar() {
     abas.get(config.ativa)?.encaixe?.posicionar(areaFisica());
 }
 
+const naoLidasQueAvisam = () => mensagens.filter((m) => !m.lida && !m.silenciada).length;
+
 function enviarEstado() {
     // O nome e a imagem da conta vêm por último: são os que a pessoa escolheu, por cima dos do serviço.
     const contas = config.contas.map((c) => ({
@@ -456,12 +460,11 @@ function enviarEstado() {
     });
     janela.setTitle(total ? `(${total}) AppMensagens` : "AppMensagens");
     bandeja?.setToolTip(total ? `AppMensagens: ${total} não lida(s)` : "AppMensagens");
-    // Pisca o botão na barra de tarefas a cada mensagem nova em Todas, ou quando o contador de algum serviço sobe
-    // (o título conta conversas, não mensagens: a segunda mensagem da mesma conversa não muda o número). Para de
-    // piscar quando a janela ganha o foco.
-    if ((total > totalAnterior || novas > novasAnteriores) && !janela.isFocused()) janela.flashFrame(true);
-    totalAnterior = total;
-    novasAnteriores = novas;
+    // Pisca o botão na barra de tarefas a cada mensagem nova em Todas, menos das conversas silenciadas no serviço.
+    // O contador do título não entra: ele também conta as silenciadas. Para de piscar quando a janela ganha o foco.
+    const paraAvisar = naoLidasQueAvisam();
+    if (paraAvisar > novasAnteriores && !janela.isFocused()) janela.flashFrame(true);
+    novasAnteriores = paraAvisar;
 }
 
 function adicionarConta(tipo) {
@@ -595,34 +598,36 @@ function abrirRenomear(id) {
     void dialogoRenomear.loadFile(path.join(__dirname, "dialogo", "index.html"), { query: { nome: aba.conta.nome } });
 }
 
-let janelaSobre = null;
+let janelaConfiguracoes = null;
 
-function abrirSobre() {
-    if (janelaSobre) return janelaSobre.focus();
-    janelaSobre = new BrowserWindow({
+function abrirConfiguracoes() {
+    if (janelaConfiguracoes) return janelaConfiguracoes.focus();
+    janelaConfiguracoes = new BrowserWindow({
         parent: janela,
         modal: true,
         useContentSize: true,
-        width: 400,
-        height: 360,
+        width: 440,
+        height: 330,
         resizable: false,
         minimizable: false,
         maximizable: false,
         show: false,
-        title: "Sobre o AppMensagens",
+        title: "Configurações",
         icon: ICONE,
         autoHideMenuBar: true,
-        webPreferences: { contextIsolation: true, sandbox: true },
+        webPreferences: { preload: path.join(__dirname, "configuracoes", "preload.js"), contextIsolation: true, sandbox: true },
     });
-    janelaSobre.setMenu(null);
-    janelaSobre.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    janelaSobre.webContents.on("will-navigate", (evento) => evento.preventDefault());
-    janelaSobre.once("ready-to-show", () => janelaSobre?.show());
-    janelaSobre.on("closed", () => {
-        janelaSobre = null;
+    janelaConfiguracoes.setMenu(null);
+    janelaConfiguracoes.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    janelaConfiguracoes.webContents.on("will-navigate", (evento) => evento.preventDefault());
+    janelaConfiguracoes.once("ready-to-show", () => janelaConfiguracoes?.show());
+    janelaConfiguracoes.on("closed", () => {
+        janelaConfiguracoes = null;
         abas.get(config.ativa)?.encaixe?.focar();
     });
-    void janelaSobre.loadFile(path.join(__dirname, "sobre", "index.html"), { query: { versao: require("./package.json").version } });
+    void janelaConfiguracoes.loadFile(path.join(__dirname, "configuracoes", "index.html"), {
+        query: { versao: require("./package.json").version, voltarParaTodas: config.voltarParaTodas ? "1" : "0" },
+    });
 }
 
 function renomear(id, nome) {
@@ -729,7 +734,7 @@ function criarJanela() {
 }
 
 /**
- * A pessoa foi para outro programa: a janela volta para Todas. Diálogos do próprio programa (renomear, Sobre,
+ * A pessoa foi para outro programa: a janela volta para Todas. Diálogos do próprio programa (renomear, Configurações,
  * escolher imagem) e o navegador encaixado do Google Chat, com os menus dele, contam como a mesma janela.
  */
 function voltarParaTodasSeSaiu() {
@@ -746,17 +751,8 @@ function criarBandeja() {
     bandeja.setContextMenu(
         Menu.buildFromTemplate([
             { label: "Abrir AppMensagens", click: mostrarJanela },
-            { label: "Sobre o AppMensagens", click: () => (mostrarJanela(), abrirSobre()) },
+            { label: "Configurações…", click: () => (mostrarJanela(), abrirConfiguracoes()) },
             { type: "separator" },
-            {
-                label: "Voltar para Todas ao sair da janela",
-                type: "checkbox",
-                checked: config.voltarParaTodas,
-                click: (item) => {
-                    config.voltarParaTodas = item.checked;
-                    salvarConfig();
-                },
-            },
             {
                 label: "Iniciar com o Windows",
                 type: "checkbox",
@@ -777,7 +773,12 @@ const daBarra = (evento) => evento.sender === barra?.webContents;
 ipcMain.on("selecionar", (evento, id) => daBarra(evento) && typeof id === "string" && mostrar(id));
 ipcMain.on("menu-da-conta", (evento, id) => daBarra(evento) && typeof id === "string" && menuDaConta(id));
 ipcMain.on("adicionar", (evento) => daBarra(evento) && menuAdicionar());
-ipcMain.on("sobre", (evento) => daBarra(evento) && abrirSobre());
+ipcMain.on("configuracoes", (evento) => daBarra(evento) && abrirConfiguracoes());
+ipcMain.on("configurar", (evento, opcoes) => {
+    if (evento.sender !== janelaConfiguracoes?.webContents || typeof opcoes?.voltarParaTodas !== "boolean") return;
+    config.voltarParaTodas = opcoes.voltarParaTodas;
+    salvarConfig();
+});
 const daCaixa = (evento) => evento.sender === caixa?.webContents;
 const abaDoRemetente = (evento) => [...abas.values()].find((a) => a.view?.webContents === evento.sender);
 
@@ -818,7 +819,7 @@ app.whenReady().then(() => {
     app.setAppUserModelId("com.appmensagens.desktop");
     config = lerConfig();
     lerMensagens();
-    novasAnteriores = mensagens.filter((m) => !m.lida).length; // as que já estavam não lidas não fazem piscar
+    novasAnteriores = naoLidasQueAvisam(); // as que já estavam não lidas não fazem piscar
     criarJanela();
     criarBandeja();
     setInterval(lerListas, INTERVALO_LEITURA);
