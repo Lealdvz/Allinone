@@ -4,8 +4,15 @@
 // página, para o programa clicar; null se a página ainda não tem tamanho; false se procurou e não achou.
 // O texto roda dentro da página: não pode usar nada deste módulo.
 const ACHAR_CONVERSA = `(async (nome) => {
-    const normalizar = (texto) => (texto ?? "").replace(/\\s+/g, " ").trim().toLocaleLowerCase();
+    // O mesmo emoji vem às vezes com o seletor de variação (U+FE0F) e às vezes sem, conforme a fonte (aviso ou
+    // lista); marcas invisíveis de direção também variam. Comparar sem eles.
+    const normalizar = (texto) =>
+        (texto ?? "").normalize("NFC").replace(/[\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\ufe0e\\ufe0f]/g, "")
+            .replace(/\\s+/g, " ").trim().toLocaleLowerCase();
+    // Sem emoji nem pontuação: segunda chance, quando o serviço desenha o emoji de outro jeito.
+    const base = (texto) => normalizar(texto).replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
     const alvo = normalizar(nome);
+    const alvoBase = base(nome);
     if (!alvo) return false;
     if (!innerWidth || !innerHeight) return null;
     const esperar = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
@@ -25,7 +32,9 @@ const ACHAR_CONVERSA = `(async (nome) => {
         for (const el of (lista ?? document).querySelectorAll("span, div, a, h2, h3, p")) {
             if (el.children.length > 3) continue;
             // O título guarda o nome inteiro, inclusive com emoji, que no texto vira imagem.
-            if (normalizar(el.getAttribute("title")) !== alvo && normalizar(el.textContent) !== alvo) continue;
+            const titulo = el.getAttribute("title");
+            const igual = normalizar(titulo) === alvo || normalizar(el.textContent) === alvo;
+            if (!igual && !(alvoBase && (base(titulo) === alvoBase || base(el.textContent) === alvoBase))) continue;
             const r = el.getBoundingClientRect();
             if (r.width && r.height && r.left <= innerWidth * 0.5) achados.push({ el, r });
         }
