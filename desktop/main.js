@@ -16,6 +16,14 @@ const ARGUMENTO_OCULTO = "--oculto";
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
+// No Windows, o Chromium para de desenhar a janela que acha estar coberta (pelo navegador, pela janela encaixada do
+// Google Chat): as páginas dos serviços paravam no meio, a janela ficava em branco, a lista vinha vazia e os cliques
+// da tela única e do Claude não abriam conversa. O programa trabalha nas páginas por trás: elas têm de seguir vivas.
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+
 /** @type {BaseWindow} */
 let janela;
 /** @type {WebContentsView} */

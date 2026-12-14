@@ -53,18 +53,27 @@ const ACHAR_CONVERSA = `(async (nome, rolar = true, naPesquisa = false) => {
         achados.sort((a, b) => Math.round(a.r.left / 40) - Math.round(b.r.left / 40) || a.r.top - b.r.top);
         return achados[0];
     };
+    // O ponto do clique tem de cair na própria linha: no pé da lista, uma faixa (como "Baixar o WhatsApp para
+    // Windows") ou a borda da lista pode cobrir a linha, e o clique ia para ela.
+    const centro = (r) => ({ x: Math.round(r.left + Math.min(r.width, 120) / 2), y: Math.round(r.top + r.height / 2) });
+    const coberto = (el, r) => {
+        const { x, y } = centro(r);
+        const ali = document.elementFromPoint(x, y);
+        const linha = el.closest('[role="listitem"], [role="row"], [role="gridcell"], [role="option"], a, li') ?? el.parentElement;
+        return !ali || !(el.contains(ali) || ali.contains(el) || linha?.contains(ali));
+    };
     const ponto = async (achado) => {
         let r = achado.r;
-        if (r.top < 0 || r.bottom > innerHeight) {
+        if (r.top < 0 || r.bottom > innerHeight || coberto(achado.el, r)) {
             achado.el.scrollIntoView({ block: "center" });
             await esperar(300);
             // Ao rolar, a lista redesenha as linhas: o elemento achado pode já ter saído da página (medido, dá 0×0,
             // e o clique caía no alto da lista). Procura de novo.
             const novo = achar();
-            if (!novo || novo.r.top < 0 || novo.r.bottom > innerHeight) return false;
+            if (!novo || novo.r.top < 0 || novo.r.bottom > innerHeight || coberto(novo.el, novo.r)) return false;
             r = novo.r;
         }
-        return { x: Math.round(r.left + Math.min(r.width, 120) / 2), y: Math.round(r.top + r.height / 2) };
+        return centro(r);
     };
     let achado = achar();
     if (achado) return ponto(achado);
@@ -254,8 +263,10 @@ const LISTA_NO_TOPO = `(() => {
     let rolou = false;
     for (const el of document.querySelectorAll("div, ul, nav, section, header")) {
         if (!el.scrollTop || el.scrollHeight <= el.clientHeight) continue;
+        // Só a coluna da lista: nunca a conversa aberta (#main), que tem de ficar nas mensagens mais novas.
+        if (el.closest("#main") || el.querySelector("#main")) continue;
         const r = el.getBoundingClientRect();
-        if (r.left > innerWidth * 0.5) continue;
+        if (r.left > innerWidth * 0.3 || r.right > innerWidth * 0.6) continue;
         el.scrollTop = 0;
         rolou = true;
     }
@@ -313,6 +324,30 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
     }
     const mensagens = [];
     const principal = document.querySelector("#main");
+    // As mensagens mais novas, como no WhatsApp: a conversa rolada para cima (por alguém ou pelo programa) deixa
+    // as de baixo sem desenhar. Leva ao fim e espera a página desenhar.
+    const ultimaLinha = principal ? [...principal.querySelectorAll('[role="row"]')].at(-1) : null;
+    let rolagem = ultimaLinha?.parentElement ?? null;
+    while (rolagem && rolagem !== principal.parentElement && !(rolagem.scrollHeight > rolagem.clientHeight + 20 && /(auto|scroll)/.test(getComputedStyle(rolagem).overflowY))) rolagem = rolagem.parentElement;
+    if (rolagem && rolagem !== principal.parentElement && rolagem.scrollHeight - rolagem.scrollTop - rolagem.clientHeight > 40) {
+        for (let i = 0; i < 6 && rolagem.scrollHeight - rolagem.scrollTop - rolagem.clientHeight > 40; i++) {
+            rolagem.scrollTop = rolagem.scrollHeight;
+            await new Promise((resolver) => setTimeout(resolver, 250));
+        }
+    }
+    // Mensagem longa: o WhatsApp mostra só o começo, com "Ler mais". Abre o resto antes de ler (mensagem muito
+    // longa pede mais de um clique), senão o texto vinha cortado em "…".
+    if (principal) {
+        const lerMais = () => [...principal.querySelectorAll('[role="row"] [role="button"], [role="row"] button, [role="row"] span, [role="row"] div')]
+            .filter((el) => !el.children.length && /^(ler mais|leia mais|mostrar mais|read more|see more)$/i.test((el.textContent ?? "").trim()))
+            .slice(-20);
+        for (let vez = 0; vez < 8; vez++) {
+            const botoes = lerMais();
+            if (!botoes.length) break;
+            for (const botao of botoes) (botao.closest('[role="button"], button') ?? botao).click();
+            await new Promise((resolver) => setTimeout(resolver, 250));
+        }
+    }
     const linhasWhatsApp = principal ? principal.querySelectorAll('[role="row"]') : [];
     if (linhasWhatsApp.length) {
         const HORA = /\\b(\\d{1,2}:\\d{2})\\b(?!.*\\d{1,2}:\\d{2})/s;
@@ -408,7 +443,8 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                 ...(maximo > 0 && Number.isFinite(agora) ? { progresso: Math.min(1, Math.max(0, agora / maximo)) } : {}),
             };
         };
-        for (const linha of [...linhasWhatsApp].slice(-limite)) {
+        // Algumas linhas não são mensagem (espaço, aviso vazio): olha a mais e, no fim, fica com as últimas pedidas.
+        for (const linha of [...linhasWhatsApp].slice(-(limite * 2 + 10))) {
             // Marca da linha na página: a tela única reage a esta mensagem por ela.
             if (!linha.dataset.appmensagensLinha) linha.dataset.appmensagensLinha = String((window.__appMensagensLinhas = (window.__appMensagensLinhas ?? 0) + 1));
             const ref = linha.dataset.appmensagensLinha;
@@ -603,7 +639,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
         titulo,
         confere,
         participantes,
-        mensagens,
+        mensagens: linhasWhatsApp.length ? mensagens.slice(-limite) : mensagens,
         caixa: caixa && { x: Math.round(caixa.left + Math.min(caixa.width, 200) / 2), y: Math.round(caixa.top + caixa.height / 2) },
     };
 })`;
