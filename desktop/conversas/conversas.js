@@ -334,6 +334,13 @@ function avisar(texto, erro = false) {
 }
 window.tela.aoReagir(({ ok, erro }) => avisar(ok ? "Reação enviada." : erro || "Não consegui reagir.", !ok));
 
+const TIQUES = {
+    enviando: ["🕓", "Enviando"],
+    enviada: ["✓", "Enviada"],
+    entregue: ["✓✓", "Entregue"],
+    lida: ["✓✓", "Lida"],
+};
+
 function bolhaDe(mensagem, anterior, emGrupo) {
     if (mensagem.separador) return criar("div", "separador", mensagem.separador);
     // Sem autor nem lado (Google Chat): cada linha da conversa, como veio da página.
@@ -369,14 +376,13 @@ function bolhaDe(mensagem, anterior, emGrupo) {
     // Foto sem legenda e áudio: o aviso ("📷 Foto", "🎤 Mensagem de voz") sobra quando a própria mídia aparece.
     else if (!(mensagem.foto && mensagem.texto === "📷 Foto")) bolha.append(comLinks(mensagem.texto));
     const hora = /(\d{1,2}:\d{2})/.exec(mensagem.quando ?? "")?.[1];
-    if (hora || mensagem.status) {
+    if (hora || mensagem.estado) {
         const rodape = criar("span", "rodape-bolha", hora ?? "");
-        // Tiques do WhatsApp nas minhas: 🕓 pendente, ✓ enviada, ✓✓ entregue, ✓✓ azul lida.
-        if (mensagem.minha && mensagem.status) {
-            const marcas = { pendente: "🕓", enviada: "✓", entregue: "✓✓", lida: "✓✓" };
-            const nomes = { pendente: "Pendente", enviada: "Enviada", entregue: "Entregue", lida: "Lida" };
-            const tique = criar("span", "tique " + mensagem.status, marcas[mensagem.status] ?? "");
-            tique.title = nomes[mensagem.status] ?? "";
+        // Os tiques do WhatsApp na minha mensagem: ✓ enviada, ✓✓ entregue, ✓✓ azul lida, 🕓 enviando.
+        if (mensagem.minha && TIQUES[mensagem.estado]) {
+            const [simbolo, titulo] = TIQUES[mensagem.estado];
+            const tique = criar("span", `tique ${mensagem.estado}`, simbolo);
+            tique.title = titulo;
             rodape.append(tique);
         }
         bolha.append(rodape);

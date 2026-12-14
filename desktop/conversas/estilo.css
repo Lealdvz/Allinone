@@ -76,6 +76,9 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 .bolha .autor { font-size: 12.5px; font-weight: 600; color: var(--empresarial); margin-bottom: 2px; }
 .bolha .citada { margin-bottom: 4px; padding: 4px 8px; border-left: 4px solid var(--verde); border-radius: 4px; background: rgba(0, 0, 0, .05); color: var(--discreto); font-size: 13px; }
 .bolha .rodape-bolha { float: right; margin: 6px 0 -2px 10px; color: var(--discreto); font-size: 11px; }
+.bolha .tique { margin-left: 3px; font-size: 12px; letter-spacing: -3px; }
+.bolha .tique.enviando { letter-spacing: 0; font-size: 10px; }
+.bolha .tique.lida { color: #53bdeb; }
 .bolha.linha { max-width: 80%; }
 .bolha .autor .numero { float: right; margin-left: 16px; color: var(--discreto); font-weight: 400; font-size: 12px; }
 .bolha.com-reacoes { margin-bottom: 14px; }
@@ -141,10 +144,6 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 .aviso-rapido { position: fixed; z-index: 60; left: 50%; bottom: 90px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: #3b4a54; color: #fff; font-size: 13px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
 .aviso-rapido.erro { background: #c0392b; }
 
-/* Tiques de envio e leitura */
-.tique { margin-left: 3px; font-size: 12px; letter-spacing: -3px; color: #8696a0; }
-.tique.lida { color: #53bdeb; }
-.tique.pendente { letter-spacing: 0; font-size: 10px; }
 
 /* Grade com mais emojis */
 .mais-reacoes { font-size: 20px; color: #54656f; background: #f0f2f5; }
