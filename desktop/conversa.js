@@ -245,6 +245,23 @@ const LER_LISTA_INTEIRA = `(async (limite) => {
     return { conversas: [...juntas.values()].slice(0, limite), inteira: true };
 })`;
 
+// Leva a lista de conversas ao começo (a rolagem da lista, à esquerda): as conversas recentes só existem na página
+// quando estão à vista, e a lista pode ter ficado rolada lá para baixo (pela pessoa ou pela leitura da lista
+// inteira). Devolve true se rolou.
+const LISTA_NO_TOPO = `(() => {
+    let lista = null;
+    for (const el of document.querySelectorAll("div, ul, nav, section")) {
+        if (el.scrollHeight <= el.clientHeight + 40 || el.clientHeight < 150 || el.scrollTop === 0) continue;
+        if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.left > innerWidth * 0.5 || r.width > innerWidth * 0.75) continue;
+        if (!lista || r.left < lista.getBoundingClientRect().left - 20) lista = el;
+    }
+    if (!lista) return false;
+    lista.scrollTop = 0;
+    return true;
+})`;
+
 // Lê a conversa aberta à direita da lista: para a tela única de conversas e para o Claude (MCP). Recebe o nome
 // esperado e quantas mensagens devolver. "confere" diz se o cabeçalho da conversa aberta tem esse nome: sem isso,
 // nada é enviado, para não mandar mensagem para a pessoa errada. "caixa" é o centro da caixa de digitar, em
@@ -735,4 +752,5 @@ const TOCAR_AUDIO = `(async (marca) => {
     return "ok";
 })`;
 
-module.exports = { LER_LISTA_INTEIRA, MAIS_REACOES, ROLAR_SELETOR, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, PRIMEIRO_RESULTADO, ACHAR_PESQUISA, TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };
+module.exports = {
+    LISTA_NO_TOPO, LER_LISTA_INTEIRA, MAIS_REACOES, ROLAR_SELETOR, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, PRIMEIRO_RESULTADO, ACHAR_PESQUISA, TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };
