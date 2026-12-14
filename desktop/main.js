@@ -887,7 +887,10 @@ const PERMANENCIA = 12 * 60 * 60 * 1000;
  * Com a tela única na frente, as abas dela ficam visíveis por baixo, cobertas: página escondida não recebe clique
  * nem tecla (o Chromium descarta), e a conversa não abriria.
  */
-const porBaixoDaTelaUnica = (aba) => config.ativa === CONVERSAS && daTelaUnica(aba);
+// As abas do WhatsApp ficam sempre desenhadas, por baixo da que está à vista (seja a tela única, Todas, o Google
+// Chat ou outra aba): escondida, a página para de montar a lista e as mensagens, e nem a tela única nem o Claude
+// conseguem abrir uma conversa. O Google Chat não entra (é uma janela à parte, encaixada).
+const porBaixoDaTelaUnica = (aba) => daTelaUnica(aba) && Boolean(aba.view);
 
 const chaveDaConversa = (conta, nome) => `${conta}|${normalizar(nome)}`;
 /** Conversa -> quando teve novidade por último (mensagem, contador que subiu, prévia que mudou). */

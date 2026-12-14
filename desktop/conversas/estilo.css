@@ -151,3 +151,6 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 .titulo-grupo { font-size: 12px; color: #667781; padding: 4px 4px 0; }
 .grupo-reacoes { display: grid; grid-template-columns: repeat(8, 1fr); }
 .grade-reacoes .opcao-reacao { width: 36px; height: 36px; font-size: 20px; }
+
+/* Barra do áudio com a posição real */
+.audio-mensagem.com-progresso .barra-audio::after { content: ""; position: absolute; inset: 0; width: var(--progresso, 0%); transform: none; animation: none; background: #00a884; }

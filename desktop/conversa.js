@@ -313,10 +313,15 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                 .map((el) => limpar(el.textContent));
             const icones = [...caixa.querySelectorAll("[data-icon]")].map((el) => el.getAttribute("data-icon")).join(" ");
             const rotulos = [...caixa.querySelectorAll('button, [role="button"]')].map((el) => el.getAttribute("aria-label") ?? "").join(" | ");
+            // A barra de reprodução: onde o áudio está (0 a 1), para a tela única andar junto e ver o fim.
+            const barra = caixa.querySelector('[role="slider"], input[type="range"], [aria-valuemax]');
+            const agora = Number(barra?.getAttribute("aria-valuenow") ?? barra?.value);
+            const maximo = Number(barra?.getAttribute("aria-valuemax") ?? barra?.max);
             return {
                 id: caixa.dataset.appmensagensAudio,
                 duracao: tempos[0] ?? "",
                 tocando: /pause/i.test(icones) || /pausar|pause/i.test(rotulos),
+                ...(maximo > 0 && Number.isFinite(agora) ? { progresso: Math.min(1, Math.max(0, agora / maximo)) } : {}),
             };
         };
         for (const linha of [...linhasWhatsApp].slice(-limite)) {
