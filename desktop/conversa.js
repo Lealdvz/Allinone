@@ -222,6 +222,30 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
             andar(raiz);
             return saida;
         };
+        // Cópia reduzida da foto que a página já carregou (JPEG de até 360 px), guardada por endereço da imagem
+        // para não refazer a cada leitura.
+        const fotos = (window.__appMensagensFotos ??= new Map());
+        const copiaDaFoto = (img) => {
+            if (!img?.complete || !img.naturalWidth || !img.src) return "";
+            if (fotos.has(img.src)) return fotos.get(img.src);
+            let copia = "";
+            try {
+                const escala = Math.min(1, 360 / Math.max(img.naturalWidth, img.naturalHeight));
+                const tela = document.createElement("canvas");
+                tela.width = Math.max(1, Math.round(img.naturalWidth * escala));
+                tela.height = Math.max(1, Math.round(img.naturalHeight * escala));
+                tela.getContext("2d").drawImage(img, 0, 0, tela.width, tela.height);
+                copia = tela.toDataURL("image/jpeg", 0.75);
+            } catch {
+                // Imagem de outra origem: o navegador não deixa copiar.
+            }
+            // A miniatura borrada (data:) é trocada pela foto quando ela termina de baixar: só guarda a definitiva.
+            if (copia && !img.src.startsWith("data:")) {
+                fotos.set(img.src, copia);
+                if (fotos.size > 200) fotos.delete(fotos.keys().next().value);
+            }
+            return copia;
+        };
         const ehNumero = (t) => /^\\+?[\\d\\s().-]{6,}$/.test(t);
         const SELETOR_CITADA = '[aria-label*="citada" i], [aria-label*="quoted" i]';
         // Quem não está nos contatos: número -> "~ Nome", para as mensagens seguidas, que não repetem o nome.
@@ -231,7 +255,10 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
             // message-in/message-out são das versões antigas do WhatsApp Web; data-pre-plain-text, das mensagens de texto.
             const SELETOR_ID = '[data-id^="true_"], [data-id^="false_"]';
             const comId = linha.querySelector(SELETOR_ID) ?? linha.closest(SELETOR_ID);
-            const bolha = comId ?? linha.querySelector(".message-in, .message-out") ?? linha.querySelector("[data-pre-plain-text]")?.parentElement;
+            // Foto e vídeo sem texto: a página não marca a mensagem; a imagem grande (ou o vídeo) diz que é uma.
+            const midia = [...linha.querySelectorAll("img")].find((img) => img.getBoundingClientRect().width > 60) ?? linha.querySelector("video");
+            const bolha = comId ?? linha.querySelector(".message-in, .message-out") ?? linha.querySelector("[data-pre-plain-text]")?.parentElement ??
+                (midia ? linha.firstElementChild ?? linha : null);
             if (!bolha) {
                 const texto = limpar(linha.innerText);
                 if (!texto) continue;
@@ -255,7 +282,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
             // Minha: o identificador (true_), a classe antiga, os tiques de envio e leitura (só aparecem no que eu
             // mandei) ou, sem nada disso, o balão mais perto da direita da conversa.
             const tiques = linha.querySelector('[data-icon^="msg-check"], [data-icon^="msg-dblcheck"], [data-icon^="msg-time"], [data-icon*="status-check"], [data-icon*="status-dblcheck"]');
-            const caixaBolha = (linha.querySelector("[data-pre-plain-text]") ?? bolha).getBoundingClientRect();
+            const caixaBolha = (linha.querySelector("[data-pre-plain-text]") ?? (comId ? bolha : midia ?? bolha)).getBoundingClientRect();
             const caixaConversa = principal.getBoundingClientRect();
             const maisADireita = caixaBolha.width > 0 && caixaBolha.left - caixaConversa.left > caixaConversa.right - caixaBolha.right;
             const minha = comId?.getAttribute("data-id").startsWith("true_") ||
@@ -317,6 +344,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                 reacoes = limpar(textoDe(img.closest('button, [role="button"]') ?? img.parentElement)).replace(/(\\D)\\s*(\\d+)$/, "$1 $2").slice(0, 40);
                 break;
             }
+            const foto = copiaDaFoto(midia?.tagName === "IMG" ? midia : null);
             mensagens.push({
                 quando: pre?.[1] ?? HORA.exec(bolha.innerText ?? "")?.[1] ?? "",
                 autor,
@@ -329,6 +357,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                 texto,
                 ...(citada ? { citada: limpar(textoDe(citada)).slice(0, 200) } : {}),
                 ...(reacoes ? { reacoes } : {}),
+                ...(foto ? { foto } : {}),
             });
         }
     } else {

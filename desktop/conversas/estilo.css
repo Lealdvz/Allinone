@@ -116,3 +116,7 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 #menu-pessoa[hidden] { display: none; }
 #menu-pessoa button { display: block; width: 100%; padding: 9px 16px; border: 0; background: transparent; color: var(--texto); font: inherit; text-align: left; }
 #menu-pessoa button:hover, #menu-pessoa button:focus { background: var(--hover); outline: none; }
+
+/* Foto da mensagem, copiada da página do WhatsApp. */
+.bolha .foto-mensagem { display: block; max-width: min(330px, 100%); max-height: 330px; margin: 2px 0 4px; border-radius: 6px; cursor: pointer; }
+.bolha.com-foto { padding: 4px 4px 4px; }

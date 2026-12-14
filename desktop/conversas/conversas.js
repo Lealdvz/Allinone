@@ -227,7 +227,17 @@ function bolhaDe(mensagem, anterior, emGrupo) {
         bolha.append(autor);
     }
     if (mensagem.citada) bolha.append(criar("div", "citada", mensagem.citada));
-    bolha.append(comLinks(mensagem.texto));
+    if (mensagem.foto) {
+        const imagem = criar("img", "foto-mensagem");
+        imagem.src = mensagem.foto;
+        imagem.alt = "Foto";
+        imagem.title = "Clique para ver no WhatsApp";
+        imagem.addEventListener("click", () => window.tela.abrirNaAba(aberta.conta));
+        bolha.append(imagem);
+        bolha.classList.add("com-foto");
+    }
+    // Foto sem legenda: o aviso "📷 Foto" sobra quando a própria foto aparece.
+    if (!(mensagem.foto && mensagem.texto === "📷 Foto")) bolha.append(comLinks(mensagem.texto));
     const hora = /(\d{1,2}:\d{2})/.exec(mensagem.quando ?? "")?.[1];
     if (hora) bolha.append(criar("span", "rodape-bolha", hora));
     if (mensagem.reacoes) {
