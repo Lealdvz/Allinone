@@ -52,6 +52,8 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
   - **Menções:** num grupo, digitar `@` abre a lista das pessoas; escolha com as setas e Enter (ou Tab) ou com o
     mouse. A menção chega de verdade no WhatsApp.
   - **Imagens:** cole uma imagem (Ctrl+V) na caixa de digitar; escreva a legenda, se quiser, e envie.
+  - **Áudios:** a mensagem de voz aparece com um botão ▶. Ele toca o áudio pelo próprio WhatsApp, por baixo da
+    tela única (baixando antes, se preciso); o som sai pelo programa. ⏸ pausa.
   - **Links:** abrem no navegador padrão do Windows. No Google Chat, um link que abriria uma janela nova do Edge
     também vai para o navegador padrão.
   - **Pessoas do grupo:** clique no nome de quem escreveu para Conversar com a pessoa (abre a conversa direta ali

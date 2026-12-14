@@ -120,3 +120,12 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 /* Foto da mensagem, copiada da página do WhatsApp. */
 .bolha .foto-mensagem { display: block; max-width: min(330px, 100%); max-height: 330px; margin: 2px 0 4px; border-radius: 6px; cursor: pointer; }
 .bolha.com-foto { padding: 4px 4px 4px; }
+
+/* Mensagem de voz */
+.audio-mensagem { display: flex; align-items: center; gap: 10px; min-width: 220px; padding: 4px 2px; }
+.tocar-audio { width: 34px; height: 34px; border-radius: 50%; border: none; background: #00a884; color: #fff; font-size: 14px; cursor: pointer; flex: none; }
+.tocar-audio:hover { background: #008f6f; }
+.barra-audio { flex: 1; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, 0.15); position: relative; overflow: hidden; }
+.audio-mensagem.tocando .barra-audio::after { content: ""; position: absolute; inset: 0; width: 30%; background: #00a884; animation: audio-andando 1.2s linear infinite; }
+@keyframes audio-andando { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.tempo-audio { font-size: 12px; opacity: 0.7; min-width: 32px; }

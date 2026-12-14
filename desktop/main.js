@@ -2,7 +2,7 @@ const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, Tray, clipboard, 
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
+const { ACHAR_CONVERSA, TOCAR_AUDIO, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
 const { Encaixe, processoEmPrimeiroPlano } = require("./encaixe");
 const { PonteMcp } = require("./ponte-mcp");
 const { TIPOS, naoLidasDoTitulo } = require("./servicos");
@@ -1658,6 +1658,17 @@ ipcMain.on("tela-enviar", (evento, pedido) => {
 ipcMain.on("tela-conversar", (evento, conta, pessoa) => {
     const numero = typeof pessoa?.numero === "string" && pessoa.numero.length <= 30 ? pessoa.numero : "";
     if (daTela(evento) && textoValido(conta, 60) && textoValido(pessoa?.nome, 100)) void conversarCom(conta, { nome: pessoa.nome, numero });
+});
+// Áudio da conversa aberta: toca (ou pausa) no WhatsApp, por baixo da tela única; o som sai pelo programa. O clique
+// conta como gesto da pessoa, que o navegador exige para tocar som.
+ipcMain.on("tela-audio", (evento, conta, id) => {
+    const aba = abas.get(conta);
+    if (!daTela(evento) || !textoValido(id, 200) || aba?.conta.tipo !== "whatsapp" || !aba.view) return;
+    void aba.view.webContents
+        .executeJavaScript(`${TOCAR_AUDIO}(${JSON.stringify(id)})`, true)
+        .then(() => pausa(700))
+        .then(() => atualizarConversaAberta())
+        .catch(() => {});
 });
 // Link clicado numa mensagem da tela única: navegador padrão do Windows.
 ipcMain.on("tela-link", (evento, url) => {

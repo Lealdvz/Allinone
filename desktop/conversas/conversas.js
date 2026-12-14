@@ -17,6 +17,42 @@ const listaMencoes = document.getElementById("mencoes");
 let itens = [];
 let aberta = null; // { conta, nome }
 let conversa = null; // último conteúdo recebido da conversa aberta
+// Áudio que mandei tocar: id -> até quando (ms). O WhatsApp só diz que está tocando na próxima leitura.
+const tocandoAte = new Map();
+
+const segundos = (duracao) => {
+    const [m, s] = (duracao || "").split(":").map(Number);
+    return Number.isFinite(m) && Number.isFinite(s) ? m * 60 + s : 0;
+};
+
+/** Mensagem de voz: botão de tocar e pausar (o som sai do WhatsApp, por baixo) e a duração. */
+function desenharAudio(audio) {
+    const caixa = criar("div", "audio-mensagem");
+    const botao = criar("button", "tocar-audio");
+    botao.type = "button";
+    const barra = criar("span", "barra-audio");
+    const tempo = criar("span", "tempo-audio", audio.duracao || "");
+    const marcar = () => {
+        const tocando = (tocandoAte.get(audio.id) ?? 0) > Date.now();
+        botao.textContent = tocando ? "⏸" : "▶";
+        botao.title = tocando ? "Pausar" : "Ouvir";
+        caixa.classList.toggle("tocando", tocando);
+    };
+    if (audio.tocando && !tocandoAte.has(audio.id)) tocandoAte.set(audio.id, Date.now() + (segundos(audio.duracao) || 60) * 1000);
+    if (!audio.tocando && (tocandoAte.get(audio.id) ?? 0) < Date.now()) tocandoAte.delete(audio.id);
+    botao.addEventListener("click", () => {
+        if ((tocandoAte.get(audio.id) ?? 0) > Date.now()) tocandoAte.delete(audio.id);
+        else {
+            for (const outro of tocandoAte.keys()) tocandoAte.delete(outro); // o WhatsApp toca um por vez
+            tocandoAte.set(audio.id, Date.now() + (segundos(audio.duracao) || 60) * 1000 + 1500);
+        }
+        marcar();
+        window.tela.tocarAudio(aberta.conta, audio.id);
+    });
+    marcar();
+    caixa.append(botao, barra, tempo);
+    return caixa;
+}
 let filtro = "";
 /** Mensagens enviadas daqui que ainda não apareceram na conversa: id -> { conta, nome, texto, falhou } */
 const pendentes = new Map();
@@ -236,8 +272,9 @@ function bolhaDe(mensagem, anterior, emGrupo) {
         bolha.append(imagem);
         bolha.classList.add("com-foto");
     }
-    // Foto sem legenda: o aviso "📷 Foto" sobra quando a própria foto aparece.
-    if (!(mensagem.foto && mensagem.texto === "📷 Foto")) bolha.append(comLinks(mensagem.texto));
+    if (mensagem.audio) bolha.append(desenharAudio(mensagem.audio));
+    // Foto sem legenda e áudio: o aviso ("📷 Foto", "🎤 Mensagem de voz") sobra quando a própria mídia aparece.
+    else if (!(mensagem.foto && mensagem.texto === "📷 Foto")) bolha.append(comLinks(mensagem.texto));
     const hora = /(\d{1,2}:\d{2})/.exec(mensagem.quando ?? "")?.[1];
     if (hora) bolha.append(criar("span", "rodape-bolha", hora));
     if (mensagem.reacoes) {

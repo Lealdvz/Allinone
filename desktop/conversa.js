@@ -250,6 +250,28 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
         const SELETOR_CITADA = '[aria-label*="citada" i], [aria-label*="quoted" i]';
         // Quem não está nos contatos: número -> "~ Nome", para as mensagens seguidas, que não repetem o nome.
         const apelidos = new Map();
+        // Mensagem de voz: o botão de tocar dela, marcado na página para a tela única tocar depois; a duração e se
+        // está tocando. Com ou sem identificador de mensagem (o WhatsApp às vezes não marca a mídia).
+        let marcas = (window.__appMensagensAudios ??= 0);
+        const SELETOR_AUDIO = '[data-icon*="audio-play"], [data-icon*="audio-pause"], [data-icon*="ptt-play"], [data-icon*="ptt-pause"], button[aria-label*="mensagem de voz" i], button[aria-label*="voice message" i], button[aria-label*="áudio" i], button[aria-label*="audio" i], [data-testid*="audio" i], [data-testid*="ptt" i], [data-testid*="voice" i]';
+        const audioDe = (raiz) => {
+            // A caixa do áudio (ptt_audio_body e afins) ou, nas versões sem data-testid, a volta do ícone de tocar.
+            const caixa = raiz.querySelector('[data-testid*="ptt" i], [data-testid*="audio" i], [data-testid*="voice" i]') ??
+                raiz.querySelector(SELETOR_AUDIO)?.closest('div');
+            if (!caixa) return null;
+            if (!caixa.dataset.appmensagensAudio) caixa.dataset.appmensagensAudio = String(++marcas);
+            window.__appMensagensAudios = marcas;
+            const tempos = [...caixa.querySelectorAll("span, div")]
+                .filter((el) => !el.children.length && /^\\d{1,2}:\\d{2}$/.test(limpar(el.textContent)))
+                .map((el) => limpar(el.textContent));
+            const icones = [...caixa.querySelectorAll("[data-icon]")].map((el) => el.getAttribute("data-icon")).join(" ");
+            const rotulos = [...caixa.querySelectorAll('button, [role="button"]')].map((el) => el.getAttribute("aria-label") ?? "").join(" | ");
+            return {
+                id: caixa.dataset.appmensagensAudio,
+                duracao: tempos[0] ?? "",
+                tocando: /pause/i.test(icones) || /pausar|pause/i.test(rotulos),
+            };
+        };
         for (const linha of [...linhasWhatsApp].slice(-limite)) {
             // A mensagem: o identificador dela começa com true_ (minha) ou false_ (recebida). As classes
             // message-in/message-out são das versões antigas do WhatsApp Web; data-pre-plain-text, das mensagens de texto.
@@ -269,8 +291,36 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                     continue;
                 }
                 const partes = texto.split("\\n").map(limpar).filter(Boolean);
+                const ehHora = (p) => /^\\d{1,2}:\\d{2}$/.test(p);
+                // Áudio sem identificador (o WhatsApp não marca a mensagem de voz): vem antes das outras regras,
+                // senão o botão de velocidade ("1,0×") vira o texto da mensagem.
+                const audioSolto = audioDe(linha);
+                if (audioSolto) {
+                    // Minha: "Você:" no rótulo, o rabinho do balão do lado direito, os tiques ou a caixa à direita.
+                    const caixaAudio = linha.querySelector('[data-appmensagens-audio="' + audioSolto.id + '"]')?.getBoundingClientRect();
+                    const caixaDaConversa = principal.getBoundingClientRect();
+                    const aDireita = Boolean(caixaAudio?.width) && caixaAudio.left - caixaDaConversa.left > caixaDaConversa.width / 2;
+                    // Sem rabinho nem rótulo, o balão continua a sequência de quem mandou a mensagem anterior.
+                    const anterior = mensagens.at(-1);
+                    const minhaAudio = linha.querySelector('[aria-label="Você:"], [aria-label="You:"], [data-icon="tail-out"], [data-icon^="msg-check"], [data-icon^="msg-dblcheck"], [data-icon^="msg-time"]')
+                        ? true
+                        : linha.querySelector('[data-icon="tail-in"]')
+                          ? false
+                          : anterior && !anterior.separador ? anterior.minha : aDireita;
+                    // Quem mandou: o rótulo "Nome:" de cima (em grupo), sem o "Encaminhada".
+                    const rotulo = [...linha.querySelectorAll("span[aria-label]")].map((el) => el.getAttribute("aria-label")).find((t) => /:$/.test(t ?? ""));
+                    const quem = minhaAudio ? "" : limpar((rotulo ?? "").replace(/:$/, ""));
+                    mensagens.push({
+                        quando: [...partes].reverse().find(ehHora) ?? HORA.exec(texto)?.[1] ?? "",
+                        autor: quem && !/^(encaminhada|forwarded)$/i.test(quem) ? (ehNumero(quem) ? apelidos.get(quem) ?? quem : quem) : "",
+                        minha: minhaAudio,
+                        texto: linha.querySelector('[data-testid="forwarded-header"]') ? "🎤 Mensagem de voz (encaminhada)" : "🎤 Mensagem de voz",
+                        audio: audioSolto,
+                    });
+                    continue;
+                }
                 // Um texto e a hora ("Mensagem apagada 11:10"): é o conteúdo, não o nome de alguém.
-                if (partes.length === 2 && /^\\d{1,2}:\\d{2}$/.test(partes[1])) {
+                if (partes.length === 2 && ehHora(partes[1])) {
                     const apagada = /apagad|deleted/i.test(partes[0]);
                     mensagens.push({
                         quando: partes[1],
@@ -282,11 +332,11 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                 }
                 const temNumero = partes[1] && ehNumero(partes[1]);
                 mensagens.push({
-                    quando: HORA.exec(texto)?.[1] ?? "",
-                    autor: temNumero ? "~ " + partes[0].replace(/^~\\s*/, "") : partes[0],
+                    quando: [...partes].reverse().find(ehHora) ?? HORA.exec(texto)?.[1] ?? "",
+                    autor: ehHora(partes[0]) ? "" : temNumero ? "~ " + partes[0].replace(/^~\\s*/, "") : partes[0],
                     ...(temNumero ? { numero: partes[1] } : {}),
                     minha: false,
-                    texto: "📎 Mídia: abra no WhatsApp para ver",
+                    texto: linha.querySelector('[data-testid*="sticker" i]') ? "Figurinha" : "📎 Mídia: abra no WhatsApp para ver",
                 });
                 continue;
             }
@@ -315,7 +365,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
             if (!texto) {
                 const icone = [...bolha.querySelectorAll("[data-icon]")].map((el) => el.getAttribute("data-icon")).join(" ");
                 const imagem = [...bolha.querySelectorAll("img")].some((img) => img.getBoundingClientRect().width > 60);
-                if (/audio|ptt|mic/i.test(icone) || bolha.querySelector("audio")) texto = "🎤 Mensagem de voz";
+                if (/audio|ptt|mic/i.test(icone) || bolha.querySelector("audio") || audioDe(linha)) texto = "🎤 Mensagem de voz";
                 else if (bolha.querySelector("video") || /video/i.test(icone)) texto = "🎬 Vídeo";
                 else if (/sticker/i.test(icone) || bolha.querySelector('[data-testid*="sticker" i]')) texto = "Figurinha";
                 else if (imagem) texto = "📷 Foto";
@@ -356,6 +406,8 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                 break;
             }
             const foto = copiaDaFoto(midia?.tagName === "IMG" ? midia : null);
+            // Áudio: o identificador da mensagem (para tocar pela tela única), a duração e se está tocando agora.
+            const audio = texto === "🎤 Mensagem de voz" ? audioDe(linha) : null;
             mensagens.push({
                 quando: pre?.[1] ?? HORA.exec(bolha.innerText ?? "")?.[1] ?? "",
                 autor,
@@ -369,6 +421,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                 ...(citada ? { citada: limpar(textoDe(citada)).slice(0, 200) } : {}),
                 ...(reacoes ? { reacoes } : {}),
                 ...(foto ? { foto } : {}),
+                ...(audio ? { audio } : {}),
             });
         }
     } else {
@@ -429,4 +482,26 @@ async function acharComEspera(procurar, tentativas = 10) {
     return null;
 }
 
-module.exports = { ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };
+// Toca (ou pausa) o áudio de uma mensagem do WhatsApp: clica no botão dele na página. O som sai pelo programa.
+const TOCAR_AUDIO = `(async (marca) => {
+    const caixa = document.querySelector('[data-appmensagens-audio="' + CSS.escape(marca) + '"]');
+    if (!caixa) return "sumiu";
+    caixa.scrollIntoView({ block: "center" });
+    const rotulo = (b) => b.getAttribute("aria-label") ?? "";
+    const tocar = () =>
+        [...caixa.querySelectorAll('button, [role="button"]')].find((b) => /reproduzir|tocar|play|pausar|pause/i.test(rotulo(b)) && !/velocidade|speed/i.test(rotulo(b))) ??
+        caixa.querySelector('[data-icon*="play"], [data-icon*="pause"]')?.closest('button, [role="button"]');
+    let botao = tocar();
+    if (!botao) {
+        // Ainda não baixado: baixa e espera o botão de tocar aparecer.
+        const baixar = [...caixa.querySelectorAll('button, [role="button"]')].find((b) => /baixar|download/i.test(rotulo(b)));
+        if (!baixar) return "sem-botao";
+        baixar.click();
+        for (let i = 0; i < 60 && !(botao = tocar()); i++) await new Promise((r) => setTimeout(r, 250));
+        if (!botao) return "baixando";
+    }
+    botao.click();
+    return "ok";
+})`;
+
+module.exports = { TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };
