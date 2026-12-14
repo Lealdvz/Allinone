@@ -107,77 +107,85 @@ const LER_CONVERSAS = `(() => {
     const conversas = [];
     for (const { doc, dx } of documentos) {
         const metade = innerWidth * 0.5;
-        // A lista: a área rolável mais à esquerda. Sem ela, a metade esquerda da página.
-        let lista = null;
+        // A lista: as áreas roláveis, da mais à esquerda para a direita; vale a primeira com linhas de conversa (com
+        // hora). No Google Chat, a mais à esquerda são os atalhos e espaços, sem hora: a lista é a coluna do meio
+        // ("Hoje", "Mais antigos"). Sem nenhuma, a metade esquerda da página.
+        const candidatas = [];
         for (const el of doc.querySelectorAll("div, ul, nav, section")) {
             if (el.scrollHeight <= el.clientHeight + 40 || el.clientHeight < 150) continue;
             if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
             const r = el.getBoundingClientRect();
-            if (r.left + dx > metade || r.width > innerWidth * 0.75) continue;
-            if (!lista || r.left < lista.getBoundingClientRect().left - 20) lista = el;
+            if (r.left + dx > innerWidth * 0.6 || r.width > innerWidth * 0.75) continue;
+            if (candidatas.some((c) => c.contains(el))) continue;
+            candidatas.push(el);
         }
-        const area = lista ? lista.getBoundingClientRect() : { left: 0, width: metade - dx };
-        const linhas = [];
-        for (const el of (lista ?? doc.body).querySelectorAll("*")) {
-            const r = el.getBoundingClientRect();
-            if (r.height < 40 || r.height > 120 || r.width < area.width * 0.7 || r.left + dx > metade) continue;
-            if (linhas.some((linha) => linha.contains(el))) continue;
-            linhas.push(el);
-        }
-        for (const linha of linhas) {
-            // O WhatsApp abre cada linha com um texto escondido para leitor de tela ("5 mensagens não lidas"): ele
-            // vem no innerText, mas não é o nome da conversa. Fica de fora, e o número dele vale como contador.
-            const escondidos = new Set();
-            for (const el of linha.querySelectorAll("*")) {
+        candidatas.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+        for (const lista of [...candidatas, null]) {
+            const area = lista ? lista.getBoundingClientRect() : { left: 0, width: metade - dx };
+            const linhas = [];
+            for (const el of (lista ?? doc.body).querySelectorAll("*")) {
                 const r = el.getBoundingClientRect();
-                const texto = limpar(el.textContent);
-                if ((r.width <= 1 || r.height <= 1) && texto) escondidos.add(texto);
+                if (r.height < 40 || r.height > 120 || r.width < area.width * 0.7) continue;
+                if (lista ? r.left < area.left - 4 || r.left > area.left + area.width * 0.3 : r.left + dx > metade) continue;
+                if (linhas.some((linha) => linha.contains(el))) continue;
+                linhas.push(el);
             }
-            let naoLidasNoTexto = 0;
-            const textos = (linha.innerText ?? "").split("\\n").map(limpar).filter((t) => {
-                if (!t || escondidos.has(t)) return false;
-                const achado = NAO_LIDAS.exec(t);
-                if (achado && achado[0].length >= t.length - 2) {
-                    naoLidasNoTexto = Number(achado[1]);
-                    return false;
+            for (const linha of linhas) {
+                // O WhatsApp abre cada linha com um texto escondido para leitor de tela ("5 mensagens não lidas"): ele
+                // vem no innerText, mas não é o nome da conversa. Fica de fora, e o número dele vale como contador.
+                const escondidos = new Set();
+                for (const el of linha.querySelectorAll("*")) {
+                    const r = el.getBoundingClientRect();
+                    const texto = limpar(el.textContent);
+                    if ((r.width <= 1 || r.height <= 1) && texto) escondidos.add(texto);
                 }
-                return !/^(não lida|unread)$/i.test(t);
-            });
-            if (!textos.some((t) => HORA.test(t))) continue;
-            const partes = textos.filter((t) => !HORA.test(t) && !/^\\d{1,4}\\+?$/.test(t));
-            if (!partes.length) continue;
-            // O nome: o atributo title guarda o nome inteiro, com emoji; no texto, o emoji vira imagem.
-            const titulos = [...linha.querySelectorAll("[title]")].map((e) => limpar(e.getAttribute("title")));
-            const nome = titulos.find((t) => t && t.startsWith(partes[0])) ?? partes[0];
-            let naoLidas = naoLidasNoTexto;
-            for (const el of linha.querySelectorAll("*")) {
-                const rotulo = limpar(el.getAttribute("aria-label"));
-                const achado = NAO_LIDAS.exec(rotulo);
-                if (achado) { naoLidas = Number(achado[1]); break; }
-                if (/^(não lida|unread)$/i.test(rotulo)) { naoLidas = 1; break; }
-                // O contador: só número, pequeno e com fundo colorido (nele ou em quem o envolve de perto).
-                if (el.children.length || !/^\\d{1,4}\\+?$/.test(limpar(el.textContent))) continue;
-                const r = el.getBoundingClientRect();
-                if (!r.width || r.width > 44 || r.height > 30) continue;
-                let comFundo = false;
-                for (let a = el, i = 0; a && a !== linha && i < 3; a = a.parentElement, i++) {
-                    const fundo = getComputedStyle(a).backgroundColor;
-                    if (a.getBoundingClientRect().width <= 60 && fundo && fundo !== "transparent" && !/rgba\\(.*, 0\\)$/.test(fundo)) comFundo = true;
+                let naoLidasNoTexto = 0;
+                const textos = (linha.innerText ?? "").split("\\n").map(limpar).filter((t) => {
+                    if (!t || escondidos.has(t)) return false;
+                    const achado = NAO_LIDAS.exec(t);
+                    if (achado && achado[0].length >= t.length - 2) {
+                        naoLidasNoTexto = Number(achado[1]);
+                        return false;
+                    }
+                    return !/^(não lida|unread)$/i.test(t);
+                });
+                if (!textos.some((t) => HORA.test(t))) continue;
+                const partes = textos.filter((t) => !HORA.test(t) && !/^\\d{1,4}\\+?$/.test(t));
+                if (!partes.length) continue;
+                // O nome: o atributo title guarda o nome inteiro, com emoji; no texto, o emoji vira imagem.
+                const titulos = [...linha.querySelectorAll("[title]")].map((e) => limpar(e.getAttribute("title")));
+                const nome = titulos.find((t) => t && t.startsWith(partes[0])) ?? partes[0];
+                let naoLidas = naoLidasNoTexto;
+                for (const el of linha.querySelectorAll("*")) {
+                    const rotulo = limpar(el.getAttribute("aria-label"));
+                    const achado = NAO_LIDAS.exec(rotulo);
+                    if (achado) { naoLidas = Number(achado[1]); break; }
+                    if (/^(não lida|unread)$/i.test(rotulo)) { naoLidas = 1; break; }
+                    // O contador: só número, pequeno e com fundo colorido (nele ou em quem o envolve de perto).
+                    if (el.children.length || !/^\\d{1,4}\\+?$/.test(limpar(el.textContent))) continue;
+                    const r = el.getBoundingClientRect();
+                    if (!r.width || r.width > 44 || r.height > 30) continue;
+                    let comFundo = false;
+                    for (let a = el, i = 0; a && a !== linha && i < 3; a = a.parentElement, i++) {
+                        const fundo = getComputedStyle(a).backgroundColor;
+                        if (a.getBoundingClientRect().width <= 60 && fundo && fundo !== "transparent" && !/rgba\\(.*, 0\\)$/.test(fundo)) comFundo = true;
+                    }
+                    if (comFundo) { naoLidas = parseInt(limpar(el.textContent), 10); break; }
                 }
-                if (comFundo) { naoLidas = parseInt(limpar(el.textContent), 10); break; }
+                const previa = partes.slice(1).find((t) => t !== nome) ?? "";
+                // Silenciada: o ícone do sino cortado (data-icon \"muted\" no WhatsApp) ou o rótulo de acessibilidade.
+                const silenciada = [...linha.querySelectorAll("[data-icon], [aria-label], [title]")].some(
+                    (el) =>
+                        /mute|silenc/i.test(el.getAttribute("data-icon") ?? "") ||
+                        /^((conversa|grupo|chat) )?(silenciad[ao]|muted)$/i.test(limpar(el.getAttribute("aria-label"))) ||
+                        /^((conversa|grupo|chat) )?(silenciad[ao]|muted)$/i.test(limpar(el.getAttribute("title"))),
+                );
+                // A hora da última mensagem, como a lista mostra ("10:46", "Ontem", "12/12/2026"): ordena a tela única.
+                const hora = textos.find((t) => HORA.test(t)) ?? "";
+                conversas.push({ nome, previa, naoLidas, silenciada, hora });
+                if (conversas.length >= 80) break;
             }
-            const previa = partes.slice(1).find((t) => t !== nome) ?? "";
-            // Silenciada: o ícone do sino cortado (data-icon \"muted\" no WhatsApp) ou o rótulo de acessibilidade.
-            const silenciada = [...linha.querySelectorAll("[data-icon], [aria-label], [title]")].some(
-                (el) =>
-                    /mute|silenc/i.test(el.getAttribute("data-icon") ?? "") ||
-                    /^((conversa|grupo|chat) )?(silenciad[ao]|muted)$/i.test(limpar(el.getAttribute("aria-label"))) ||
-                    /^((conversa|grupo|chat) )?(silenciad[ao]|muted)$/i.test(limpar(el.getAttribute("title"))),
-            );
-            // A hora da última mensagem, como a lista mostra ("10:46", "Ontem", "12/12/2026"): ordena a tela única.
-            const hora = textos.find((t) => HORA.test(t)) ?? "";
-            conversas.push({ nome, previa, naoLidas, silenciada, hora });
-            if (conversas.length >= 80) break;
+            if (conversas.length) break;
         }
         if (conversas.length) break;
     }
