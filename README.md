@@ -44,6 +44,11 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
   - **Ler e responder:** clicar abre a conversa ali mesmo, sem trocar de aba. O programa abre a conversa na aba
     do serviço, por trás, lê as mensagens a cada 2 segundos e responde pela mesma conta. Enter envia, e
     Shift+Enter quebra a linha.
+  - **Ordem:** primeiro as conversas importantes, depois o WhatsApp empresarial, o Google Chat e, por último, o
+    WhatsApp particular. Dentro de cada grupo, a mais recente vem primeiro.
+  - **Importantes:** a estrela (☆), que aparece ao passar o mouse na conversa ou no topo dela, marca a conversa
+    como importante. Ela fica sempre no topo da lista, mesmo sem mensagem nova. As importantes também seguem a
+    ordem empresarial antes de particular. A marcação fica guardada em `contas.json`.
   - **Filtros e busca:** Tudo, Não lidas, Empresarial, Particular, Google Chat e uma busca por nome.
   - **Mídia:** foto, áudio, vídeo e documento aparecem como aviso. **Abrir no app** abre a aba do serviço já
     naquela conversa.

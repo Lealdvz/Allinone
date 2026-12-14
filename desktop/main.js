@@ -63,6 +63,10 @@ function lerConfig() {
             ativa: typeof lido.ativa === "string" ? lido.ativa : null,
             voltarParaTodas: lido.voltarParaTodas !== false,
             mcp: lido.mcp !== false,
+            // Conversas marcadas como importantes na tela única ("conta|nome"): ficam sempre no topo.
+            importantes: Array.isArray(lido.importantes)
+                ? lido.importantes.filter((c) => typeof c === "string" && c.length < 300).slice(0, 300)
+                : [],
         };
     } catch {
         const iniciais = Object.entries(TIPOS).filter(([, t]) => !t.opcional);
@@ -71,6 +75,7 @@ function lerConfig() {
             ativa: null,
             voltarParaTodas: true,
             mcp: true,
+            importantes: [],
         };
     }
 }
@@ -691,6 +696,19 @@ function guardarListaDaTelaUnica(aba, conversas) {
     enviarListaUnificada();
 }
 
+const PESO_DA_ETIQUETA = { empresarial: 0, gc: 1, "sem-uso": 2, particular: 3 };
+
+/** Marca ou desmarca uma conversa como importante na tela única. */
+function alternarImportante(contaId, nome) {
+    if (!abas.has(contaId)) return;
+    const chave = chaveDaConversa(contaId, nome);
+    config.importantes = config.importantes.includes(chave)
+        ? config.importantes.filter((c) => c !== chave)
+        : [...config.importantes, chave].slice(-300);
+    salvarConfig();
+    enviarListaUnificada();
+}
+
 function listaUnificada() {
     const agora = Date.now();
     const itens = [];
@@ -710,18 +728,27 @@ function listaUnificada() {
             const ehAberta = aberta?.conta === conta.id && normalizar(aberta.nome) === normalizar(c.nome);
             const recente = Math.max(atividade.get(chave) ?? 0, abertasAqui.get(chave) ?? 0) > agora - PERMANENCIA;
             const avisou = daConta.some((m) => m.quando > agora - UM_DIA && normalizar(m.titulo) === normalizar(c.nome));
-            if (!naoLidas && !ehAberta && !(recente && (avisou || abertasAqui.has(chave)))) continue;
-            itens.push({ ...base, nome: c.nome, previa: c.previa, naoLidas, silenciada: c.silenciada, quando: atividade.get(chave) ?? 0, foto: fotoDe(c.nome) });
+            const importante = config.importantes.includes(chave);
+            if (!naoLidas && !ehAberta && !importante && !(recente && (avisou || abertasAqui.has(chave)))) continue;
+            itens.push({ ...base, nome: c.nome, previa: c.previa, naoLidas, silenciada: c.silenciada, quando: atividade.get(chave) ?? 0, foto: fotoDe(c.nome), importante });
         }
         // Mensagem que chegou por notificação de conversa que a lista do serviço ainda não mostrou.
         for (let i = daConta.length - 1; i >= 0; i--) {
             const m = daConta[i];
             if (m.quando <= agora - UM_DIA || vistosNaLista.has(normalizar(m.titulo))) continue;
             vistosNaLista.add(normalizar(m.titulo));
-            itens.push({ ...base, nome: m.titulo, previa: m.corpo, naoLidas: m.lida ? 0 : 1, quando: m.quando, foto: m.icone ?? "" });
+            const importante = config.importantes.includes(chaveDaConversa(conta.id, m.titulo));
+            itens.push({ ...base, nome: m.titulo, previa: m.corpo, naoLidas: m.lida ? 0 : 1, quando: m.quando, foto: m.icone ?? "", importante });
         }
     }
-    return itens.sort((a, b) => b.quando - a.quando);
+    // Importantes no topo; depois empresarial, Google Chat, WhatsApp sem uso marcado e, por último, o particular.
+    // Dentro de cada grupo, a conversa com novidade mais recente primeiro.
+    return itens.sort(
+        (a, b) =>
+            Number(b.importante) - Number(a.importante) ||
+            PESO_DA_ETIQUETA[a.etiqueta.tipo] - PESO_DA_ETIQUETA[b.etiqueta.tipo] ||
+            b.quando - a.quando,
+    );
 }
 
 function enviarListaUnificada() {
@@ -1362,6 +1389,9 @@ const daTela = (evento) => evento.sender === unificada?.webContents;
 const textoValido = (valor, limite) => typeof valor === "string" && valor.trim().length > 0 && valor.length <= limite;
 ipcMain.on("tela-abrir", (evento, conta, nome) => {
     if (daTela(evento) && textoValido(conta, 60) && textoValido(nome, 200)) abrirNaTelaUnica(conta, nome);
+});
+ipcMain.on("tela-importante", (evento, conta, nome) => {
+    if (daTela(evento) && textoValido(conta, 60) && textoValido(nome, 200)) alternarImportante(conta, nome);
 });
 ipcMain.on("tela-fechar", (evento) => {
     if (!daTela(evento)) return;

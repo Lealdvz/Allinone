@@ -64,6 +64,19 @@ function foto({ nome, foto: imagem, cor, sigla }) {
 
 const etiqueta = ({ etiqueta: e }) => criar("span", `etiqueta ${e.tipo}`, e.texto);
 
+/** Estrela: marca a conversa como importante, para ela ficar sempre no topo da lista. */
+function estrela(conta, nome, importante) {
+    const botao = criar("button", importante ? "estrela ligada" : "estrela", importante ? "★" : "☆");
+    botao.title = importante ? "Importante: fica sempre no topo. Clique para desmarcar" : "Marcar como importante (fica sempre no topo)";
+    botao.setAttribute("aria-label", botao.title);
+    botao.setAttribute("aria-pressed", String(importante));
+    botao.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        window.tela.alternarImportante(conta, nome);
+    });
+    return botao;
+}
+
 // ---------- lista ----------
 
 function passaNoFiltro(item) {
@@ -84,10 +97,11 @@ function desenharLista() {
             li.dataset.nome = item.nome;
             if (item.naoLidas) li.classList.add("nao-lida");
             if (item.silenciada) li.classList.add("silenciada");
+            if (item.importante) li.classList.add("importante");
             if (mesma(item, aberta)) li.classList.add("aberta");
             const meio = criar("div", "meio");
             const linha1 = criar("div", "linha1");
-            linha1.append(criar("span", "nome", item.nome), criar("span", "hora", horaCurta(item.quando)));
+            linha1.append(criar("span", "nome", item.nome), estrela(item.conta, item.nome, Boolean(item.importante)), criar("span", "hora", horaCurta(item.quando)));
             const linha2 = criar("div", "linha2");
             linha2.append(criar("span", "previa", item.previa || " "), etiqueta(item));
             if (item.naoLidas) linha2.append(criar("span", "contador", item.naoLidas > 99 ? "99+" : String(item.naoLidas)));
@@ -144,6 +158,8 @@ filtros.addEventListener("click", (evento) => {
 window.tela.aoMudarLista((dados) => {
     itens = dados.itens ?? [];
     desenharLista();
+    // A estrela do cabeçalho acompanha a da lista.
+    if (aberta && !secao.hidden) desenharCabeca(conversa && mesma(conversa, aberta) ? conversa : cabecalhoProvisorio());
 });
 
 // ---------- conversa ----------
@@ -157,7 +173,8 @@ function desenharCabeca(dados) {
     const abrirAba = criar("button", "abrir-aba", "Abrir no app");
     abrirAba.title = "Abre a aba do serviço nesta conversa, para ver fotos, áudios e o resto";
     abrirAba.addEventListener("click", () => window.tela.abrirNaAba(dados.conta));
-    cabeca.replaceChildren(foto(dados), meio, abrirAba);
+    const importante = Boolean(itens.find((i) => mesma(i, dados))?.importante);
+    cabeca.replaceChildren(foto(dados), meio, estrela(dados.conta, dados.nome, importante), abrirAba);
 }
 
 function bolhaDe(mensagem, anterior, emGrupo) {
@@ -178,6 +195,12 @@ function bolhaDe(mensagem, anterior, emGrupo) {
     return bolha;
 }
 
+/** Cabeçalho enquanto a conversa não chegou: o que a lista sabe dela. */
+function cabecalhoProvisorio() {
+    const item = itens.find((i) => mesma(i, aberta));
+    return { ...item, ...aberta, etiqueta: item?.etiqueta ?? { texto: "", tipo: "sem-uso" }, nomeConta: item?.nomeConta ?? "" };
+}
+
 function desenharConversa({ rolar = false } = {}) {
     if (!aberta) {
         secao.hidden = true;
@@ -188,8 +211,7 @@ function desenharConversa({ rolar = false } = {}) {
     secao.hidden = false;
     const noFim = caixaMensagens.scrollHeight - caixaMensagens.scrollTop - caixaMensagens.clientHeight < 80;
     const dados = conversa && mesma(conversa, aberta) ? conversa : null;
-    const item = itens.find((i) => mesma(i, aberta));
-    desenharCabeca(dados ?? { ...item, ...aberta, etiqueta: item?.etiqueta ?? { texto: "", tipo: "sem-uso" }, nomeConta: item?.nomeConta ?? "" });
+    desenharCabeca(dados ?? cabecalhoProvisorio());
     const filhos = [];
     if (!dados || dados.carregando) {
         filhos.push(criar("p", "aviso", "Abrindo a conversa…"));

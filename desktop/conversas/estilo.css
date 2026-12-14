@@ -63,7 +63,7 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 #cabeca .meio { flex: 1; min-width: 0; }
 #cabeca .nome { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #cabeca .sub { display: flex; align-items: center; gap: 8px; margin-top: 2px; color: var(--discreto); font-size: 12px; }
-#cabeca .abrir-aba { border: 1px solid var(--linha); border-radius: 16px; padding: 4px 12px; background: transparent; color: var(--discreto); }
+#cabeca .abrir-aba { flex: none; white-space: nowrap; border: 1px solid var(--linha); border-radius: 16px; padding: 4px 12px; background: transparent; color: var(--discreto); }
 #cabeca .abrir-aba:hover { color: var(--texto); }
 
 #mensagens { flex: 1; overflow-y: auto; padding: 16px 7% 8px; display: flex; flex-direction: column; gap: 3px; }
@@ -87,3 +87,10 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 #enviar { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--discreto); display: grid; place-items: center; }
 #enviar:not(:disabled):hover { color: var(--verde); }
 #enviar:disabled { opacity: .4; cursor: default; }
+
+/* Estrela de conversa importante: sempre no topo da lista. Aparece ao passar o mouse, ou fixa quando ligada. */
+.estrela { flex: none; border: 0; padding: 0 2px; background: transparent; color: var(--discreto); font-size: 16px; line-height: 1; visibility: hidden; }
+.item:hover .estrela, .item:focus-within .estrela, .estrela.ligada, #cabeca .estrela { visibility: visible; }
+.estrela.ligada { color: #f5b301; }
+#cabeca .estrela { font-size: 20px; padding: 4px 8px; }
+.item.importante { box-shadow: inset 3px 0 0 #f5b301; }
