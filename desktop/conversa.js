@@ -269,6 +269,17 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                     continue;
                 }
                 const partes = texto.split("\\n").map(limpar).filter(Boolean);
+                // Um texto e a hora ("Mensagem apagada 11:10"): é o conteúdo, não o nome de alguém.
+                if (partes.length === 2 && /^\\d{1,2}:\\d{2}$/.test(partes[1])) {
+                    const apagada = /apagad|deleted/i.test(partes[0]);
+                    mensagens.push({
+                        quando: partes[1],
+                        autor: "",
+                        minha: Boolean(linha.querySelector('[data-icon^="msg-check"], [data-icon^="msg-dblcheck"]')),
+                        texto: apagada ? "🚫 Mensagem apagada" : partes[0],
+                    });
+                    continue;
+                }
                 const temNumero = partes[1] && ehNumero(partes[1]);
                 mensagens.push({
                     quando: HORA.exec(texto)?.[1] ?? "",

@@ -37,6 +37,18 @@ let mensagens = [];
 // ---------- contas (abas) guardadas entre aberturas ----------
 
 const arquivoConfig = () => path.join(app.getPath("userData"), "contas.json");
+// Cópia do que só esta versão guarda (uso de cada conta, número marcado, acesso do Claude, importantes): a versão
+// antiga do programa regrava contas.json sem esses campos, e daqui eles voltam.
+const arquivoExtras = () => path.join(app.getPath("userData"), "contas-extras.json");
+
+function lerExtras() {
+    try {
+        const lido = JSON.parse(fs.readFileSync(arquivoExtras(), "utf8"));
+        return { contas: lido?.contas && typeof lido.contas === "object" ? lido.contas : {}, importantes: lido?.importantes };
+    } catch {
+        return { contas: {}, importantes: undefined };
+    }
+}
 
 const MAXIMO_NOME = 40;
 const LADO_IMAGEM = 96;
@@ -45,9 +57,15 @@ const imagemValida = (imagem) => typeof imagem === "string" && imagem.length < 2
 function lerConfig() {
     try {
         const lido = JSON.parse(fs.readFileSync(arquivoConfig(), "utf8"));
+        const extras = lerExtras();
+        // Conta sem nenhum dos campos desta versão: foi a versão antiga que regravou; recupera da cópia.
+        const comExtras = (c) =>
+            c.uso === undefined && c.numeroMarcado === undefined && c.acessoClaude === undefined ? { ...extras.contas[c.id], ...c } : c;
+        if (!Array.isArray(lido.importantes) && Array.isArray(extras.importantes)) lido.importantes = extras.importantes;
         const contas = Array.isArray(lido.contas)
             ? lido.contas
                   .filter((c) => c && TIPOS[c.tipo] && /^[a-z]+-\d+$/.test(c.id) && typeof c.nome === "string")
+                  .map(comExtras)
                   .map(({ id, tipo, nome, imagem, uso, numeroMarcado, acessoClaude }) => ({
                       id,
                       tipo,
@@ -194,6 +212,10 @@ function moverConta(id, passo) {
 
 function salvarConfig() {
     fs.writeFileSync(arquivoConfig(), JSON.stringify(config, null, 2));
+    const contas = Object.fromEntries(
+        config.contas.map(({ id, uso, numeroMarcado, acessoClaude }) => [id, { uso, numeroMarcado, acessoClaude }]),
+    );
+    fs.writeFileSync(arquivoExtras(), JSON.stringify({ contas, importantes: config.importantes }, null, 2));
 }
 
 // ---------- caixa de entrada "Todas" ----------
@@ -504,7 +526,10 @@ async function abrirConversa(aba, nome, limite) {
     let tela = await lerConversaAberta(pagina, nome, limite);
     if (!tela?.confere) {
         const ponto = await acharComEspera(() => pagina.avaliar(`${ACHAR_CONVERSA}(${JSON.stringify(nome)})`));
-        if (!ponto) throw new Error(`Não achei a conversa "${nome}" na lista de "${aba.conta.nome}".`);
+        if (!ponto) {
+            const estado = await pagina.avaliar("JSON.stringify({ largura: innerWidth, altura: innerHeight, estado: document.visibilityState, texto: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 160) })");
+            throw new Error(`Não achei a conversa "${nome}" na lista de "${aba.conta.nome}". (página: ${estado})`);
+        }
         await pagina.comEntrada((enviar) => clicar(enviar, ponto)).catch(() => undefined);
         for (let i = 0; i < 24 && !tela?.confere; i++) {
             await pausa(i < 12 ? 150 : 300);
@@ -514,7 +539,9 @@ async function abrirConversa(aba, nome, limite) {
         }
     }
     if (!tela?.confere) {
-        throw new Error(`Cliquei em "${nome}", mas a conversa aberta é "${tela?.titulo || "desconhecida"}". Nada foi feito.`);
+        // Sem leitura nenhuma: diz como está a página (tamanho e visibilidade), para achar a causa.
+        const estado = await pagina.avaliar("JSON.stringify({ largura: innerWidth, altura: innerHeight, estado: document.visibilityState, texto: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 160) })");
+        throw new Error(`Cliquei em "${nome}", mas a conversa aberta é "${tela?.titulo || "desconhecida"}". Nada foi feito.${estado ? ` (página: ${estado})` : ""}`);
     }
     return tela;
 }
@@ -1144,11 +1171,28 @@ function criarAba(conta) {
         if (!aba.aquecendo) return;
         aba.aquecendo = false;
         if (config.ativa !== conta.id && !porBaixoDaTelaUnica(aba)) view.setVisible(false);
+        else if (porBaixoDaTelaUnica(aba)) acordar(aba);
     };
     wc.once("did-finish-load", () => setTimeout(aquecida, 3000));
     setTimeout(aquecida, 30_000);
     void wc.loadURL(TIPOS[conta.tipo].url);
     abas.set(conta.id, aba);
+}
+
+/**
+ * Aba por baixo da tela única que nunca apareceu na tela: o navegador não monta as linhas da lista nem as
+ * mensagens dela (o WhatsApp só monta o que é desenhado), e a tela única não consegue ler nada. Depois de aparecer
+ * uma vez, ela segue funcionando por baixo. Por isso vem para a frente por um instante, uma vez só, e volta.
+ */
+function acordar(aba) {
+    if (!aba.view || aba.desenhada || !porBaixoDaTelaUnica(aba) || !janela.isVisible() || janela.isMinimized()) return;
+    aba.desenhada = true;
+    janela.contentView.addChildView(aba.view); // já está na janela: só passa para a frente
+    setTimeout(() => {
+        if (!aba.view) return;
+        janela.contentView.addChildView(aba.view, 0); // de volta para baixo de tudo
+        aba.view.setVisible(config.ativa === aba.conta.id || porBaixoDaTelaUnica(aba) || aba.aquecendo);
+    }, 250);
 }
 
 /** @param {{ focar?: boolean }} [opcoes] focar: false para não puxar o teclado (a janela está sem foco). */
@@ -1162,6 +1206,7 @@ function mostrar(id, { focar = true } = {}) {
     config.ativa = id;
     for (const [idAba, aba] of abas) {
         aba.view?.setVisible(idAba === id || aba.aquecendo || porBaixoDaTelaUnica(aba));
+        if (idAba === id && aba.view) aba.desenhada = true;
         if (aba.encaixe && idAba !== id) aba.encaixe.esconder();
     }
     caixa.setVisible(id === TODAS);
@@ -1470,6 +1515,9 @@ function criarJanela() {
         show: !process.argv.includes(ARGUMENTO_OCULTO),
     });
     janela.setMenu?.(null);
+    // Janela que estava na bandeja e reapareceu: acorda as abas que ficam por baixo da tela única.
+    janela.on("show", () => setTimeout(() => abas.forEach(acordar), 300));
+    janela.on("restore", () => setTimeout(() => abas.forEach(acordar), 300));
 
     barra = new WebContentsView({
         webPreferences: { preload: path.join(__dirname, "barra", "preload.js"), contextIsolation: true, sandbox: true },
