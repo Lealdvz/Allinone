@@ -41,3 +41,6 @@ button.ativa::before {
 }
 .topo { padding: 6px 10px 10px; border-bottom: 1px solid var(--fundo-botao); }
 #todas { --cor: var(--destaque); font-size: 20px; }
+/* Arrastando um botão para mudar a ordem: o lugar dele na lista fica apagado. */
+[data-conta][draggable="true"] { cursor: grab; }
+.arrastando { opacity: .35; }

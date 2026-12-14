@@ -158,6 +158,71 @@ const LER_CONVERSAS = `(() => {
     return { conversas };
 })()`;
 
+// Lê a conversa aberta à direita da lista, para o Claude (MCP). Recebe o nome esperado e quantas mensagens
+// devolver. "confere" diz se o cabeçalho da conversa aberta tem esse nome: sem isso, nada é enviado, para não
+// mandar mensagem para a pessoa errada. "caixa" é o centro da caixa de digitar, em pixels da página.
+// No WhatsApp, cada mensagem traz autor e hora (atributo data-pre-plain-text); nos outros serviços vem o texto
+// da área da conversa, linha a linha.
+const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
+    const normalizar = (texto) => (texto ?? "").replace(/\\s+/g, " ").trim().toLocaleLowerCase();
+    const limpar = (texto) => (texto ?? "").replace(/[ \\t]+/g, " ").trim();
+    const alvo = normalizar(nome);
+    if (!innerWidth || !innerHeight) return null;
+    const visivel = (r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+    const direita = innerWidth * 0.25;
+    // Cabeçalho: no topo da área da conversa, à direita da lista.
+    let titulo = "";
+    let confere = false;
+    for (const el of document.querySelectorAll("header *, h1, h2, h3, span, div, a")) {
+        if (el.children.length > 3) continue;
+        const r = el.getBoundingClientRect();
+        if (!visivel(r) || r.left < direita || r.top > 160) continue;
+        const texto = normalizar(el.getAttribute("title")) || normalizar(el.textContent);
+        if (!texto || texto.length > 200) continue;
+        if (texto === alvo) { confere = true; titulo = limpar(el.getAttribute("title") || el.textContent); break; }
+        if (!titulo && el.closest("header")) titulo = limpar(el.getAttribute("title") || el.textContent);
+    }
+    const mensagens = [];
+    const doWhatsApp = document.querySelectorAll("#main [data-pre-plain-text]");
+    if (doWhatsApp.length) {
+        for (const el of [...doWhatsApp].slice(-limite)) {
+            const cabeca = /^\\[([^\\]]*)\\]\\s*(.*?):\\s*$/.exec(el.getAttribute("data-pre-plain-text") ?? "");
+            const texto = limpar((el.querySelector(".selectable-text") ?? el).innerText);
+            mensagens.push({
+                quando: cabeca?.[1] ?? "",
+                autor: cabeca?.[2] ?? "",
+                minha: Boolean(el.closest(".message-out")),
+                texto,
+            });
+        }
+    } else {
+        // A área da conversa: a maior área rolável à direita da lista.
+        let area = null;
+        for (const el of document.querySelectorAll("div, ul, section, main")) {
+            if (el.scrollHeight <= el.clientHeight + 20 || el.clientHeight < 150) continue;
+            if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY)) continue;
+            const r = el.getBoundingClientRect();
+            if (r.left < direita) continue;
+            if (!area || r.width * r.height > area.clientWidth * area.clientHeight) area = el;
+        }
+        const linhas = (area?.innerText ?? "").split("\\n").map(limpar).filter(Boolean);
+        for (const texto of linhas.slice(-limite * 3)) mensagens.push({ texto });
+    }
+    // Caixa de digitar: a mais baixa à direita da lista.
+    let caixa = null;
+    for (const el of document.querySelectorAll('[contenteditable="true"], textarea')) {
+        const r = el.getBoundingClientRect();
+        if (!visivel(r) || r.left < direita || r.top < innerHeight * 0.4) continue;
+        if (!caixa || r.bottom > caixa.bottom) caixa = r;
+    }
+    return {
+        titulo,
+        confere,
+        mensagens,
+        caixa: caixa && { x: Math.round(caixa.left + Math.min(caixa.width, 200) / 2), y: Math.round(caixa.top + caixa.height / 2) },
+    };
+})`;
+
 const pausa = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
 
 /**
@@ -174,4 +239,4 @@ async function acharComEspera(procurar, tentativas = 10) {
     return null;
 }
 
-module.exports = { ACHAR_CONVERSA, LER_CONVERSAS, acharComEspera };
+module.exports = { ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };

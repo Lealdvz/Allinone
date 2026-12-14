@@ -34,7 +34,7 @@ cada notificação das páginas do Chat e libera as notificações para elas. Os
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.
 
-- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.14.0.exe`. O Windows
+- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.15.0.exe`. O Windows
   pode avisar que o editor é desconhecido, porque o instalador não tem assinatura digital.
 - **Todas as mensagens (☰):** uma caixa de entrada única. Cada mensagem nova aparece com o selo e a cor
   do serviço de onde veio (WA, TG, IG, FB, GC), e dá para filtrar por serviço. Clicar numa mensagem abre a aba do
@@ -75,12 +75,47 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
 - **Fechar a janela** deixa o programa na bandeja, perto do relógio, ainda recebendo mensagens. Para
   fechar de vez, use o botão direito no ícone da bandeja e escolha **Sair**.
 - **Outra conta do mesmo serviço:** botão **＋**. Cada aba tem o login separado.
-- **Botão direito numa aba:** renomear, mudar a imagem, recarregar, sair da conta ou remover a aba.
+- **Ordem dos botões:** arraste um botão da barra para cima ou para baixo. Também dá pelo botão direito,
+  em **Mover para cima** e **Mover para baixo**. A ordem fica guardada em `contas.json`.
+- **Botão direito numa aba:** renomear, mudar a imagem, mudar a ordem, marcar o uso (empresarial ou
+  particular), ligar ou desligar o acesso do Claude, recarregar, sair da conta ou remover a aba.
   - O nome novo aparece embaixo do botão, na dica e na caixa Todas.
   - A imagem é recortada no centro em quadrado e reduzida para 96 px. Ela fica guardada em
     `%APPDATA%\AppMensagens\contas.json`, e o botão mantém um selo pequeno do serviço no canto (WA, GC…).
 - Links abrem no navegador padrão. O microfone (mensagem de voz) e as notificações são permitidos. A
   câmera, a localização e o resto ficam bloqueados.
+
+### Acesso do Claude (MCP)
+
+Com o programa aberto, o Claude (Claude Code ou Claude Desktop) pode listar as contas e as conversas, ler as
+mensagens e enviar mensagens pelo servidor MCP em `desktop/mcp/appmensagens-mcp.mjs`. Para registrar no
+Claude Code:
+
+```bash
+claude mcp add appmensagens --scope user -- node C:\Projetos\Allinone\desktop\mcp\appmensagens-mcp.mjs
+```
+
+O servidor MCP não tem dependências e só precisa do Node 18 ou mais novo. As ferramentas são
+`listar_contas`, `listar_conversas`, `mensagens_recebidas`, `ler_conversa` e `enviar_mensagem`.
+
+**Quais contas o Claude acessa.** Quem decide é o programa, não o Claude:
+- **WhatsApp:** marque cada aba pelo botão direito, em **Uso desta conta** → **Empresarial** ou
+  **Particular**. O Claude só acessa a empresarial.
+  - A particular e a aba sem marcação ficam bloqueadas. Para liberar uma delas, marque
+    **Acesso do Claude (MCP)** no menu da aba; o programa pede confirmação. Desmarque para bloquear de novo.
+  - O menu mostra o número logado em cada aba (lido do WhatsApp Web), para saber qual é qual.
+  - A marcação fica presa a esse número. Se outro número entrar na aba, o acesso é bloqueado até você
+    marcar o uso de novo.
+- **Outros serviços:** liberados, a menos que você desmarque **Acesso do Claude (MCP)** na aba.
+- **Tudo de uma vez:** no ícone da bandeja, **Permitir acesso do Claude (MCP)** liga ou desliga o acesso a
+  todas as contas.
+
+**Como funciona por dentro.** O programa abre uma ponte só em `127.0.0.1`, com uma chave nova a cada
+abertura. A porta e a chave ficam em `%APPDATA%\AppMensagens\mcp.json`, e o arquivo é apagado ao sair. Ler
+uma conversa abre a conversa na aba dela sem trocar a aba que está na tela, e isso marca a conversa como lida
+no serviço. Antes de enviar, o programa confere que a conversa aberta tem o nome pedido; se não tiver, nada
+é enviado. Ler e enviar ainda não funcionam no Google Chat, que abre no Edge; nele, só a lista de conversas
+e as mensagens da caixa Todas.
 
 Desenvolver e gerar o instalador:
 

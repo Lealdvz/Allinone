@@ -2,8 +2,9 @@ const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, Tray, dialog, ipc
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { ACHAR_CONVERSA, LER_CONVERSAS, acharComEspera } = require("./conversa");
+const { ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
 const { Encaixe, processoEmPrimeiroPlano } = require("./encaixe");
+const { PonteMcp } = require("./ponte-mcp");
 const { TIPOS, naoLidasDoTitulo } = require("./servicos");
 
 const LARGURA_BARRA = 72;
@@ -23,6 +24,8 @@ let barra;
 let caixa;
 let bandeja;
 let saindo = false;
+/** @type {PonteMcp | undefined} */
+let ponte;
 let novasAnteriores = 0;
 /** id da conta -> { conta, view, naoLidas } */
 const abas = new Map();
@@ -45,17 +48,21 @@ function lerConfig() {
         const contas = Array.isArray(lido.contas)
             ? lido.contas
                   .filter((c) => c && TIPOS[c.tipo] && /^[a-z]+-\d+$/.test(c.id) && typeof c.nome === "string")
-                  .map(({ id, tipo, nome, imagem }) => ({
+                  .map(({ id, tipo, nome, imagem, uso, numeroMarcado, acessoClaude }) => ({
                       id,
                       tipo,
                       nome: nome.slice(0, MAXIMO_NOME),
                       ...(imagemValida(imagem) ? { imagem } : {}),
+                      ...(USOS.includes(uso) ? { uso } : {}),
+                      ...(typeof numeroMarcado === "string" && /^\d{6,20}$/.test(numeroMarcado) ? { numeroMarcado } : {}),
+                      ...(typeof acessoClaude === "boolean" ? { acessoClaude } : {}),
                   }))
             : [];
         return {
             contas,
             ativa: typeof lido.ativa === "string" ? lido.ativa : null,
             voltarParaTodas: lido.voltarParaTodas !== false,
+            mcp: lido.mcp !== false,
         };
     } catch {
         const iniciais = Object.entries(TIPOS).filter(([, t]) => !t.opcional);
@@ -63,8 +70,121 @@ function lerConfig() {
             contas: iniciais.map(([tipo, t]) => ({ id: `${tipo}-1`, tipo, nome: t.nome })),
             ativa: null,
             voltarParaTodas: true,
+            mcp: true,
         };
     }
+}
+
+// ---------- uso de cada conta e acesso do Claude (MCP) ----------
+
+const USOS = ["empresarial", "particular"];
+
+/** Sem escolha da pessoa no menu: WhatsApp só o empresarial; os outros serviços, sim. */
+const liberadaPorPadrao = (conta) => conta.tipo !== "whatsapp" || conta.uso === "empresarial";
+/** O que a pessoa escolheu no menu da aba, ou a regra padrão. */
+const acessoEscolhido = (conta) => conta.acessoClaude ?? liberadaPorPadrao(conta);
+
+/**
+ * Regra de acesso do Claude a uma conta, decidida aqui no programa (e não no servidor MCP), para valer seja qual
+ * for o cliente que pedir:
+ * - WhatsApp: só a conta marcada como empresarial, a menos que a pessoa libere outra no menu da aba. Conta sem
+ *   marcação fica bloqueada. Se o número logado mudou desde a marcação, bloqueia até a pessoa marcar de novo.
+ * - Demais serviços: liberados, a menos que a pessoa bloqueie no menu da aba.
+ */
+function acessoDoClaude(conta) {
+    const aba = abas.get(conta.id);
+    if (!config.mcp) return { liberado: false, motivo: "O acesso do Claude está desligado no ícone da bandeja." };
+    if (conta.numeroMarcado && aba?.numero && aba.numero !== conta.numeroMarcado) {
+        return {
+            liberado: false,
+            motivo: `O número logado nesta aba (${aba.numero}) não é o que estava quando ela foi marcada (${conta.numeroMarcado}). Marque o uso da aba de novo.`,
+        };
+    }
+    if (conta.acessoClaude === false) return { liberado: false, motivo: "Bloqueada pela pessoa no menu da aba." };
+    if (conta.tipo !== "whatsapp" || conta.acessoClaude === true) return { liberado: true, motivo: "" };
+    if (conta.uso === "empresarial") return { liberado: true, motivo: "" };
+    return {
+        liberado: false,
+        motivo:
+            conta.uso === "particular"
+                ? "WhatsApp particular: só com autorização da pessoa, dada no menu da aba (Acesso do Claude)."
+                : "WhatsApp sem uso marcado: marque como empresarial ou particular no menu da aba.",
+    };
+}
+
+function marcarUso(id, uso) {
+    const aba = abas.get(id);
+    if (!aba) return;
+    if (USOS.includes(uso)) aba.conta.uso = uso;
+    else delete aba.conta.uso;
+    // Marcar o uso vale para quem está logado agora: a autorização dada antes fica para trás.
+    delete aba.conta.acessoClaude;
+    if (aba.numero) aba.conta.numeroMarcado = aba.numero;
+    else delete aba.conta.numeroMarcado;
+    salvarConfig();
+    enviarEstado();
+}
+
+async function mudarAcessoDoClaude(id, liberar) {
+    const aba = abas.get(id);
+    if (!aba) return;
+    const { conta } = aba;
+    if (liberar && conta.tipo === "whatsapp" && conta.uso !== "empresarial") {
+        const ok = await confirmar(
+            `Deixar o Claude acessar "${conta.nome}"?`,
+            `Esta aba ${conta.uso === "particular" ? "está marcada como particular" : "não está marcada como empresarial"}. ` +
+                "O Claude poderá ler as conversas dela e enviar mensagens por ela, até você desmarcar esta opção.",
+            "Liberar",
+        );
+        if (!ok) return;
+    }
+    // Volta para a regra padrão quando ela já dá o mesmo resultado: assim a marcação de uso continua mandando.
+    if (liberar === liberadaPorPadrao(conta)) delete conta.acessoClaude;
+    else conta.acessoClaude = liberar;
+    if (aba.numero) conta.numeroMarcado = aba.numero;
+    salvarConfig();
+    enviarEstado();
+}
+
+/** Número logado no WhatsApp Web, lido do armazenamento da página ("5541999999999:12@c.us"). */
+const LER_NUMERO_WHATSAPP = `(() => {
+    for (const chave of ["last-wid-md", "last-wid"]) {
+        const valor = localStorage.getItem(chave);
+        const achado = valor && /(\\d{6,20})[:@]/.exec(valor);
+        if (achado) return achado[1];
+    }
+    return "";
+})()`;
+
+async function lerNumero(aba) {
+    if (aba.conta.tipo !== "whatsapp" || !aba.view) return;
+    const numero = await aba.view.webContents.executeJavaScript(LER_NUMERO_WHATSAPP).catch(() => "");
+    if (typeof numero !== "string" || !/^\d{6,20}$/.test(numero) || numero === aba.numero) return;
+    aba.numero = numero;
+    // Marcada antes de o número aparecer (página ainda carregando na hora): fica com o primeiro número lido.
+    if ((aba.conta.uso || aba.conta.acessoClaude !== undefined) && !aba.conta.numeroMarcado) {
+        aba.conta.numeroMarcado = numero;
+        salvarConfig();
+    }
+    enviarEstado();
+}
+
+function reordenar(ids) {
+    const atuais = config.contas.map((c) => c.id);
+    const valido = ids.length === atuais.length && new Set(ids).size === ids.length && ids.every((id) => atuais.includes(id));
+    if (!valido) return enviarEstado();
+    config.contas = ids.map((id) => config.contas.find((c) => c.id === id));
+    salvarConfig();
+    enviarEstado();
+}
+
+function moverConta(id, passo) {
+    const ids = config.contas.map((c) => c.id);
+    const de = ids.indexOf(id);
+    const para = de + passo;
+    if (de < 0 || para < 0 || para >= ids.length) return;
+    [ids[de], ids[para]] = [ids[para], ids[de]];
+    reordenar(ids);
 }
 
 function salvarConfig() {
@@ -203,6 +323,7 @@ function sincronizarComLista(aba, leitura) {
 
 function lerListas() {
     for (const aba of abas.values()) {
+        void lerNumero(aba);
         const leitura = aba.encaixe
             ? aba.encaixe.lerConversas()
             : aba.view?.webContents.executeJavaScript(LER_CONVERSAS).catch(() => null);
@@ -284,6 +405,155 @@ async function abrirConversaNaAba(wc, nome, ref) {
         await wc
             .executeJavaScript(`void window.__appMensagensAbertas?.get(${JSON.stringify(ref)})?.dispatchEvent(new Event("click"))`)
             .catch(() => {});
+    }
+}
+
+// ---------- operações do Claude (MCP) ----------
+
+/** Conta que o Claude pediu, já conferida pela regra de acesso. */
+function contaParaClaude(id) {
+    const conta = config.contas.find((c) => c.id === id);
+    if (!conta) throw new Error(`Conta "${id}" não existe. Use listar_contas para ver as contas.`);
+    const { liberado, motivo } = acessoDoClaude(conta);
+    if (!liberado) throw new Error(`Sem acesso a "${conta.nome}": ${motivo}`);
+    const aba = abas.get(id);
+    if (!aba) throw new Error(`A aba "${conta.nome}" não está aberta.`);
+    return aba;
+}
+
+const textoDoArgumento = (valor, nome, limite) => {
+    const texto = typeof valor === "string" ? valor.trim() : "";
+    if (!texto) throw new Error(`Falta "${nome}".`);
+    if (texto.length > limite) throw new Error(`"${nome}" passa de ${limite} caracteres.`);
+    return texto;
+};
+
+/** Roda comandos do protocolo de depuração na página da aba (cliques e teclas chegam como reais). */
+async function comDepurador(wc, funcao) {
+    const depurador = wc.debugger;
+    const jaLigado = depurador.isAttached();
+    if (!jaLigado) depurador.attach("1.3");
+    try {
+        return await funcao((metodo, parametros) => depurador.sendCommand(metodo, parametros));
+    } finally {
+        if (!jaLigado && depurador.isAttached()) depurador.detach();
+    }
+}
+
+async function clicar(enviar, { x, y }) {
+    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
+        await enviar("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    }
+}
+
+async function tecla(enviar, { shift = false } = {}) {
+    const base = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: shift ? 8 : 0 };
+    await enviar("Input.dispatchKeyEvent", { type: "keyDown", ...base, ...(shift ? {} : { text: "\r", unmodifiedText: "\r" }) });
+    await enviar("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
+
+/** Abre a conversa na aba (sem trocar a aba que a pessoa está vendo) e devolve o que está na tela. */
+async function abrirParaClaude(aba, nome, limite) {
+    if (aba.encaixe) throw new Error(`Ler e enviar ainda não funciona no ${TIPOS[aba.conta.tipo].nome}; use listar_conversas e mensagens_recebidas.`);
+    const wc = aba.view.webContents;
+    const ler = () => wc.executeJavaScript(`${LER_CONVERSA_ABERTA}(${JSON.stringify(nome)}, ${limite})`).catch(() => null);
+    let tela = await ler();
+    if (!tela?.confere) {
+        const ponto = await acharComEspera(() => wc.executeJavaScript(`${ACHAR_CONVERSA}(${JSON.stringify(nome)})`));
+        if (!ponto) throw new Error(`Não achei a conversa "${nome}" na lista de "${aba.conta.nome}". Use o nome como aparece em listar_conversas.`);
+        await comDepurador(wc, (enviar) => clicar(enviar, ponto));
+        for (let i = 0; i < 10; i++) {
+            await pausa(400);
+            tela = await ler();
+            if (tela?.confere) break;
+        }
+    }
+    if (!tela?.confere) {
+        throw new Error(`Cliquei em "${nome}", mas a conversa aberta é "${tela?.titulo || "desconhecida"}". Nada foi feito.`);
+    }
+    return { wc, tela };
+}
+
+function listaDeContasParaClaude() {
+    return config.contas.map((c) => {
+        const aba = abas.get(c.id);
+        const { liberado, motivo } = acessoDoClaude(c);
+        return {
+            conta: c.id,
+            servico: TIPOS[c.tipo].nome,
+            nome: c.nome,
+            uso: c.uso ?? "não definido",
+            numero: aba?.numero ?? null,
+            acesso: liberado ? "liberado" : "bloqueado",
+            ...(liberado ? { naoLidas: aba?.naoLidas ?? 0 } : { motivo }),
+        };
+    });
+}
+
+async function executarParaClaude(ferramenta, argumentos) {
+    const limite = Math.max(1, Math.min(100, Number.parseInt(argumentos.limite, 10) || 30));
+    switch (ferramenta) {
+        case "listar_contas":
+            return listaDeContasParaClaude();
+        case "listar_conversas": {
+            const aba = contaParaClaude(argumentos.conta);
+            const leitura = await (aba.encaixe
+                ? aba.encaixe.lerConversas()
+                : aba.view.webContents.executeJavaScript(LER_CONVERSAS).catch(() => null));
+            if (!leitura) throw new Error(`A página de "${aba.conta.nome}" ainda não carregou (ou está sem login).`);
+            return leitura.conversas;
+        }
+        case "mensagens_recebidas": {
+            const liberadas = new Set(config.contas.filter((c) => acessoDoClaude(c).liberado).map((c) => c.id));
+            if (argumentos.conta !== undefined) contaParaClaude(argumentos.conta);
+            return mensagens
+                .filter((m) => liberadas.has(m.conta) && (argumentos.conta === undefined || m.conta === argumentos.conta))
+                .filter((m) => !argumentos.apenas_nao_lidas || !m.lida)
+                .slice(-limite)
+                .map((m) => ({
+                    conta: m.conta,
+                    nomeConta: m.nomeConta,
+                    conversa: m.titulo,
+                    texto: m.corpo,
+                    quando: new Date(m.quando).toISOString(),
+                    lida: m.lida,
+                }));
+        }
+        case "ler_conversa": {
+            const aba = contaParaClaude(argumentos.conta);
+            const nome = textoDoArgumento(argumentos.conversa, "conversa", 200);
+            const { tela } = await abrirParaClaude(aba, nome, limite);
+            return { conversa: tela.titulo, mensagens: tela.mensagens };
+        }
+        case "enviar_mensagem": {
+            const aba = contaParaClaude(argumentos.conta);
+            const nome = textoDoArgumento(argumentos.conversa, "conversa", 200);
+            const texto = textoDoArgumento(argumentos.texto, "texto", 4000);
+            const { wc, tela } = await abrirParaClaude(aba, nome, 5);
+            if (!tela.caixa) throw new Error(`Não achei a caixa de digitar na conversa "${tela.titulo}". Nada foi enviado.`);
+            await comDepurador(wc, async (enviar) => {
+                await clicar(enviar, tela.caixa);
+                await pausa(200);
+                const linhas = texto.split(/\r?\n/);
+                for (const [i, linha] of linhas.entries()) {
+                    if (i > 0) await tecla(enviar, { shift: true });
+                    if (linha) await enviar("Input.insertText", { text: linha });
+                }
+                await pausa(300);
+                await tecla(enviar);
+            });
+            await pausa(1200);
+            const depois = await wc.executeJavaScript(`${LER_CONVERSA_ABERTA}(${JSON.stringify(nome)}, 5)`).catch(() => null);
+            const ultima = normalizar(texto.split(/\r?\n/).at(-1));
+            const apareceu = Boolean(depois?.mensagens?.some((m) => normalizar(m.texto).includes(ultima)));
+            return {
+                conta: aba.conta.id,
+                conversa: tela.titulo,
+                enviada: apareceu ? "sim" : "não confirmada (a mensagem não apareceu na conversa ainda; confira com ler_conversa)",
+            };
+        }
+        default:
+            throw new Error(`Ferramenta desconhecida: ${ferramenta}`);
     }
 }
 
@@ -450,6 +720,8 @@ function enviarEstado() {
         nomeServico: TIPOS[c.tipo].nome,
         renomeada: !nomePadrao(c),
         naoLidas: abas.get(c.id)?.naoLidas ?? 0,
+        numeroMarcado: undefined,
+        acessoClaude: acessoDoClaude(c).liberado,
     }));
     const total = contas.reduce((soma, c) => soma + c.naoLidas, 0);
     const novas = mensagens.filter((m) => !m.lida).length;
@@ -499,6 +771,8 @@ async function sairDaConta(id) {
     );
     if (!ok) return;
     esquecerMensagensDa(id);
+    // O próximo login pode ser de outro número: o acesso do Claude fica preso ao número marcado.
+    aba.numero = undefined;
     if (aba.encaixe) {
         await aba.encaixe.apagarPerfil();
         aba.naoLidas = 0;
@@ -542,10 +816,29 @@ function menuDaConta(id) {
               else aba.encaixe.iniciar();
           }
         : () => aba.view.webContents.reload();
+    const posicao = config.contas.findIndex((c) => c.id === id);
+    const { conta } = aba;
     Menu.buildFromTemplate([
         { label: "Renomear…", click: () => abrirRenomear(id) },
         { label: "Mudar imagem…", click: () => void escolherImagem(id) },
         ...(aba.conta.imagem ? [{ label: "Remover imagem", click: () => trocarImagem(id, undefined) }] : []),
+        { label: "Mover para cima", enabled: posicao > 0, click: () => moverConta(id, -1) },
+        { label: "Mover para baixo", enabled: posicao < config.contas.length - 1, click: () => moverConta(id, 1) },
+        { type: "separator" },
+        {
+            label: aba.numero ? `Uso desta conta (${aba.numero})` : "Uso desta conta",
+            submenu: [
+                { label: "Empresarial", type: "radio", checked: conta.uso === "empresarial", click: () => marcarUso(id, "empresarial") },
+                { label: "Particular", type: "radio", checked: conta.uso === "particular", click: () => marcarUso(id, "particular") },
+                { label: "Não definido", type: "radio", checked: !conta.uso, click: () => marcarUso(id, undefined) },
+            ],
+        },
+        {
+            label: "Acesso do Claude (MCP)",
+            type: "checkbox",
+            checked: acessoEscolhido(conta),
+            click: (item) => void mudarAcessoDoClaude(id, item.checked),
+        },
         { type: "separator" },
         { label: "Recarregar", click: recarregar },
         { label: "Sair da conta…", click: () => void sairDaConta(id) },
@@ -759,6 +1052,16 @@ function criarBandeja() {
                 checked: app.getLoginItemSettings({ args: [ARGUMENTO_OCULTO] }).openAtLogin,
                 click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, args: [ARGUMENTO_OCULTO] }),
             },
+            {
+                label: "Permitir acesso do Claude (MCP)",
+                type: "checkbox",
+                checked: config.mcp,
+                click: (item) => {
+                    config.mcp = item.checked;
+                    salvarConfig();
+                    enviarEstado();
+                },
+            },
             { label: "Leitura das listas…", click: () => (mostrarJanela(), mostrarLeituraDasListas()) },
             { type: "separator" },
             { label: "Sair", click: () => app.quit() },
@@ -772,6 +1075,10 @@ const daBarra = (evento) => evento.sender === barra?.webContents;
 
 ipcMain.on("selecionar", (evento, id) => daBarra(evento) && typeof id === "string" && mostrar(id));
 ipcMain.on("menu-da-conta", (evento, id) => daBarra(evento) && typeof id === "string" && menuDaConta(id));
+ipcMain.on("reordenar", (evento, ids) => {
+    const valido = Array.isArray(ids) && ids.length <= 200 && ids.every((id) => typeof id === "string");
+    if (daBarra(evento) && valido) reordenar(ids);
+});
 ipcMain.on("adicionar", (evento) => daBarra(evento) && menuAdicionar());
 ipcMain.on("configuracoes", (evento) => daBarra(evento) && abrirConfiguracoes());
 ipcMain.on("configurar", (evento, opcoes) => {
@@ -807,6 +1114,7 @@ ipcMain.on("notificacao-clicada", (evento) => {
 app.on("second-instance", () => janela && mostrarJanela());
 app.on("before-quit", () => {
     saindo = true;
+    ponte?.parar();
     for (const aba of abas.values()) aba.encaixe?.encerrar();
     if (gravacaoPendente) {
         clearTimeout(gravacaoPendente);
@@ -823,4 +1131,6 @@ app.whenReady().then(() => {
     criarJanela();
     criarBandeja();
     setInterval(lerListas, INTERVALO_LEITURA);
+    ponte = new PonteMcp({ arquivo: path.join(app.getPath("userData"), "mcp.json"), executar: executarParaClaude });
+    ponte.iniciar();
 });
