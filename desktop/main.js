@@ -2,7 +2,7 @@ const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, Tray, clipboard, 
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { ACHAR_CONVERSA, ACHAR_PESQUISA, PRIMEIRO_RESULTADO, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, TOCAR_AUDIO, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
+const { ACHAR_CONVERSA, ACHAR_PESQUISA, PRIMEIRO_RESULTADO, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, MAIS_REACOES, ROLAR_SELETOR, TOCAR_AUDIO, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
 const { Encaixe, processoEmPrimeiroPlano } = require("./encaixe");
 const { PonteMcp } = require("./ponte-mcp");
 const { TIPOS, naoLidasDoTitulo } = require("./servicos");
@@ -1793,7 +1793,8 @@ ipcMain.on("tela-audio", (evento, conta, id) => {
 });
 // Reação a uma mensagem da conversa aberta na tela única, pelo WhatsApp por baixo: mouse em cima da mensagem,
 // botão de reagir e o emoji da bandeja.
-const REACOES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+// Um emoji só (com modificadores e junções), como os que a tela única oferece.
+const ehEmoji = (texto) => typeof texto === "string" && texto.length <= 16 && /^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f\u20e3]+$/u.test(texto) && /\p{Extended_Pictographic}/u.test(texto);
 async function reagir(aba, ref, emoji) {
     const pagina = paginaDa(aba);
     const ponto = await pagina.avaliar(`${PONTO_DA_MENSAGEM}(${JSON.stringify(ref)})`);
@@ -1812,6 +1813,20 @@ async function reagir(aba, ref, emoji) {
         await pausa(200);
         alvo = await pagina.avaliar(`${EMOJI_DA_REACAO}(${JSON.stringify(emoji)})`);
     }
+    // Fora da bandeja rápida: o "+" abre o seletor com todos, que é rolado até o emoji aparecer.
+    if (!alvo) {
+        const mais = await pagina.avaliar(MAIS_REACOES + "()");
+        if (mais) {
+            await pagina.comEntrada((enviar) => clicar(enviar, mais));
+            await pausa(500);
+            for (let passo = 0; passo < 40 && !alvo; passo++) {
+                alvo = await pagina.avaliar(`${EMOJI_DA_REACAO}(${JSON.stringify(emoji)})`);
+                if (alvo) break;
+                if (!(await pagina.avaliar(ROLAR_SELETOR + "()"))) break;
+                await pausa(150);
+            }
+        }
+    }
     if (!alvo) {
         await pagina.comEntrada((enviar) => enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }));
         throw new Error("Não achei o emoji na bandeja de reações do WhatsApp.");
@@ -1820,7 +1835,7 @@ async function reagir(aba, ref, emoji) {
 }
 ipcMain.on("tela-reagir", (evento, conta, ref, emoji) => {
     const aba = abas.get(conta);
-    if (!daTela(evento) || !textoValido(ref, 20) || !REACOES.includes(emoji) || aba?.conta.tipo !== "whatsapp" || !aba.view) return;
+    if (!daTela(evento) || !textoValido(ref, 20) || !ehEmoji(emoji) || aba?.conta.tipo !== "whatsapp" || !aba.view) return;
     void naFila(aba, () => reagir(aba, ref, emoji))
         .then(() => ({ ok: true }), (erro) => ({ ok: false, erro: erro instanceof Error ? erro.message : String(erro) }))
         .then((resposta) => {

@@ -243,6 +243,14 @@ function comLinks(texto) {
 
 // ---------- reagir com emoji (como no WhatsApp: passar o mouse, 😊, escolher) ----------
 const REACOES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+// O "+": mais emojis, por grupo, como no seletor do WhatsApp.
+const separar = (texto) => [...new Intl.Segmenter("pt", { granularity: "grapheme" }).segment(texto)].map((s) => s.segment).filter((s) => s.trim());
+const GRUPOS = [
+    ["Rostos", separar("😀😃😄😁😆😅🤣😂🙂😉😊😇🥰😍🤩😘😋😛😜🤪🤗🤭🤫🤔🤐🙄😏😬😌😔😴😷🤒🤢🥵🥶😵🤯🥳😎🤓🧐😕😟😯😲😳🥺😦😨😰😥😭😱😖😣😞😓😩😫🥱😤😡😠🤬😈💀💩🤡👻🤖🙈🙉🙊")],
+    ["Mãos", separar("👋🤚✋🖖👌🤌🤏✌️🤞🤟🤘🤙👈👉👆👇☝️👎✊👊🤛🤜👏🙌👐🤲🤝💪🫡🫶")],
+    ["Corações", separar("🧡💛💚💙💜🖤🤍🤎💔❣️💕💞💓💗💖💘💝")],
+    ["Objetos e símbolos", separar("🔥✨⭐🌟💯✅❌⚠️❓❗🎉🎊🎂🎁🏆🥇⚽☕🍺🍻🍕🍔🚀💡📌📎📅⏰💰💸📈📉🛠️💻📱👀🎯🙋🤷🤦")],
+];
 let bandeja = null;
 
 function fecharBandeja() {
@@ -266,11 +274,46 @@ function abrirBandeja(botao, ref) {
         });
         bandeja.append(opcao);
     }
+    const mais = criar("button", "opcao-reacao mais-reacoes", "+");
+    mais.type = "button";
+    mais.title = "Mais emojis";
+    mais.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        abrirGrade(bandeja, ref);
+    });
+    bandeja.append(mais);
     document.body.append(bandeja);
     const r = botao.getBoundingClientRect();
     const largura = bandeja.offsetWidth;
     bandeja.style.left = Math.max(8, Math.min(innerWidth - largura - 8, r.left + r.width / 2 - largura / 2)) + "px";
     bandeja.style.top = Math.max(8, r.top - bandeja.offsetHeight - 6) + "px";
+}
+
+/** Troca a bandeja pela grade com todos os grupos de emojis. */
+function abrirGrade(caixa, ref) {
+    caixa.replaceChildren();
+    caixa.classList.add("grade-reacoes");
+    for (const [titulo, emojis] of GRUPOS) {
+        caixa.append(criar("div", "titulo-grupo", titulo));
+        const grupo = criar("div", "grupo-reacoes");
+        for (const emoji of emojis) {
+            const opcao = criar("button", "opcao-reacao", emoji);
+            opcao.type = "button";
+            opcao.title = "Reagir com " + emoji;
+            opcao.addEventListener("click", (evento) => {
+                evento.stopPropagation();
+                fecharBandeja();
+                avisar("Reagindo com " + emoji + "…");
+                window.tela.reagir(aberta.conta, ref, emoji);
+            });
+            grupo.append(opcao);
+        }
+        caixa.append(grupo);
+    }
+    // Cabe na janela: sobe se passar do rodapé.
+    const r = caixa.getBoundingClientRect();
+    if (r.bottom > innerHeight - 8) caixa.style.top = Math.max(8, innerHeight - r.height - 8) + "px";
+    if (r.right > innerWidth - 8) caixa.style.left = Math.max(8, innerWidth - r.width - 8) + "px";
 }
 
 document.addEventListener("click", (evento) => {
@@ -326,7 +369,18 @@ function bolhaDe(mensagem, anterior, emGrupo) {
     // Foto sem legenda e áudio: o aviso ("📷 Foto", "🎤 Mensagem de voz") sobra quando a própria mídia aparece.
     else if (!(mensagem.foto && mensagem.texto === "📷 Foto")) bolha.append(comLinks(mensagem.texto));
     const hora = /(\d{1,2}:\d{2})/.exec(mensagem.quando ?? "")?.[1];
-    if (hora) bolha.append(criar("span", "rodape-bolha", hora));
+    if (hora || mensagem.status) {
+        const rodape = criar("span", "rodape-bolha", hora ?? "");
+        // Tiques do WhatsApp nas minhas: 🕓 pendente, ✓ enviada, ✓✓ entregue, ✓✓ azul lida.
+        if (mensagem.minha && mensagem.status) {
+            const marcas = { pendente: "🕓", enviada: "✓", entregue: "✓✓", lida: "✓✓" };
+            const nomes = { pendente: "Pendente", enviada: "Enviada", entregue: "Entregue", lida: "Lida" };
+            const tique = criar("span", "tique " + mensagem.status, marcas[mensagem.status] ?? "");
+            tique.title = nomes[mensagem.status] ?? "";
+            rodape.append(tique);
+        }
+        bolha.append(rodape);
+    }
     if (mensagem.reacoes) {
         bolha.classList.add("com-reacoes");
         bolha.append(criar("span", "reacoes", mensagem.reacoes));

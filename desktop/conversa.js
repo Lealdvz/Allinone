@@ -269,6 +269,24 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
         // está tocando. Com ou sem identificador de mensagem (o WhatsApp às vezes não marca a mídia).
         let marcas = (window.__appMensagensAudios ??= 0);
         const SELETOR_AUDIO = '[data-icon*="audio-play"], [data-icon*="audio-pause"], [data-icon*="ptt-play"], [data-icon*="ptt-pause"], button[aria-label*="mensagem de voz" i], button[aria-label*="voice message" i], button[aria-label*="áudio" i], button[aria-label*="audio" i], [data-testid*="audio" i], [data-testid*="ptt" i], [data-testid*="voice" i]';
+        // Tiques das minhas mensagens: o rótulo que o WhatsApp põe neles (Pendente, Enviada, Entregue, Lida) ou, sem
+        // rótulo, o ícone e a cor dele (o duplo azul é lida). Sem confirmação de leitura ligada, nunca chega a "lida".
+        const statusDe = (raiz) => {
+            const rotulos = [...raiz.querySelectorAll("[aria-label]")].map((el) => el.getAttribute("aria-label").trim().toLowerCase());
+            const tem = (padrao) => rotulos.some((t) => padrao.test(t));
+            if (tem(/^(lida|read|reproduzida|played|visualizada|viewed)$/)) return "lida";
+            if (tem(/^(entregue|delivered)$/)) return "entregue";
+            if (tem(/^(enviada|sent)$/)) return "enviada";
+            if (tem(/^(pendente|pending)$/)) return "pendente";
+            const icone = raiz.querySelector('[data-icon*="dblcheck"], [data-icon^="msg-check"], [data-icon*="status-check"], [data-icon*="msg-time"], [data-icon*="status-time"]');
+            const nome = icone?.getAttribute("data-icon") ?? "";
+            if (/time/.test(nome)) return "pendente";
+            if (/dblcheck/.test(nome)) {
+                const [r, g, b] = (getComputedStyle(icone).color.match(/\\d+/g) ?? []).map(Number);
+                return b > r + 60 && b > 150 ? "lida" : "entregue";
+            }
+            return nome ? "enviada" : "";
+        };
         const audioDe = (raiz) => {
             // A caixa do áudio (ptt_audio_body e afins) ou, nas versões sem data-testid, a volta do ícone de tocar.
             const caixa = raiz.querySelector('[data-testid*="ptt" i], [data-testid*="audio" i], [data-testid*="voice" i]') ??
@@ -332,6 +350,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                         quando: [...partes].reverse().find(ehHora) ?? HORA.exec(texto)?.[1] ?? "",
                         autor: quem && !/^(encaminhada|forwarded)$/i.test(quem) ? (ehNumero(quem) ? apelidos.get(quem) ?? quem : quem) : "",
                         minha: minhaAudio,
+                        ...(minhaAudio && statusDe(linha) ? { status: statusDe(linha) } : {}),
                         texto: linha.querySelector('[data-testid="forwarded-header"]') ? "🎤 Mensagem de voz (encaminhada)" : "🎤 Mensagem de voz",
                         audio: audioSolto,
                     });
@@ -435,6 +454,7 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                     ? { idAutor: /_(\\d{8,15})@c\\.us$/.exec(comId.getAttribute("data-id"))[1] }
                     : {}),
                 minha,
+                ...(minha && statusDe(linha) ? { status: statusDe(linha) } : {}),
                 texto,
                 ...(citada ? { citada: limpar(textoDe(citada)).slice(0, 200) } : {}),
                 ...(reacoes ? { reacoes } : {}),
@@ -569,16 +589,45 @@ const BOTAO_REAGIR = `((ref) => {
 const EMOJI_DA_REACAO = `((emoji) => {
     const limpo = (t) => (t ?? "").replace(/[\\ufe0e\\ufe0f\\u200d]/g, "").trim();
     const alvo = limpo(emoji);
-    const achados = [...document.querySelectorAll('[aria-label], img[alt], button, [role="button"], span')].filter((el) => {
+    const achados = [...document.querySelectorAll('[aria-label], img[alt], [data-emoji], button, [role="button"], span')].filter((el) => {
         if (el.closest('[data-appmensagens-linha]')) return false; // as reações já mostradas na mensagem não
         const r = el.getBoundingClientRect();
         if (!r.width || r.width > 80 || r.height > 80) return false;
-        return [el.getAttribute("aria-label"), el.getAttribute("alt"), el.children.length ? "" : el.textContent].some((t) => limpo(t) === alvo);
+        return [el.getAttribute("aria-label"), el.getAttribute("alt"), el.getAttribute("data-emoji"), el.children.length ? "" : el.textContent].some((t) => limpo(t) === alvo);
     });
     const el = achados[0]?.closest('button, [role="button"]') ?? achados[0];
     if (!el) return null;
     const r = el.getBoundingClientRect();
     return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+})`;
+
+// O "+" da bandeja de reações do WhatsApp, que abre o seletor com todos os emojis.
+const MAIS_REACOES = `(() => {
+    const botao = [...document.querySelectorAll('button, [role="button"], [data-icon]')].find((el) => {
+        const rotulo = (el.getAttribute("aria-label") ?? "") + " " + (el.getAttribute("data-icon") ?? "") + " " + (el.getAttribute("title") ?? "");
+        const r = el.getBoundingClientRect();
+        return r.width && /mais rea|more rea|mais emoji|more emoji|plus|reaction-plus|add-reaction/i.test(rotulo);
+    });
+    const alvo = botao?.closest('button, [role="button"]') ?? botao;
+    if (!alvo) return null;
+    const r = alvo.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+})`;
+
+// Rola o seletor de emojis aberto (a área rolável com mais emojis à vista). Diz se andou.
+const ROLAR_SELETOR = `(() => {
+    const emojis = (el) => el.querySelectorAll('img[alt], [data-emoji], [aria-label]').length;
+    const rolaveis = [...document.querySelectorAll("div, ul, section")].filter((el) => {
+        if (el.scrollHeight <= el.clientHeight + 20 || el.clientHeight < 80) return false;
+        if (el.closest('[data-appmensagens-linha]')) return false;
+        const estilo = getComputedStyle(el).overflowY;
+        return /(auto|scroll)/.test(estilo) && emojis(el) > 20 && el.getBoundingClientRect().width < 600;
+    });
+    const area = rolaveis.sort((a, b) => emojis(b) - emojis(a))[0];
+    if (!area) return false;
+    const antes = area.scrollTop;
+    area.scrollTop += area.clientHeight * 0.8;
+    return area.scrollTop !== antes;
 })`;
 
 // Toca (ou pausa) o áudio de uma mensagem do WhatsApp: clica no botão dele na página. O som sai pelo programa.
@@ -603,4 +652,4 @@ const TOCAR_AUDIO = `(async (marca) => {
     return "ok";
 })`;
 
-module.exports = { PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, PRIMEIRO_RESULTADO, ACHAR_PESQUISA, TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };
+module.exports = { MAIS_REACOES, ROLAR_SELETOR, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, PRIMEIRO_RESULTADO, ACHAR_PESQUISA, TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };
