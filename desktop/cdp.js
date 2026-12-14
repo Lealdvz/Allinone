@@ -81,6 +81,13 @@ class CanalCdp {
         for (const origin of this.opcoes.origens) {
             await this.enviar("Browser.setPermission", { permission: { name: "notifications" }, setting: "granted", origin });
         }
+        // Microfone e câmera para as chamadas: o navegador encaixado não consegue mostrar a pergunta de permissão
+        // (a janelinha dela fica em branco) e a chamada travava em "Clique em Permitir". As chamadas do Google Chat
+        // rodam no Google Meet.
+        const chamadas = this.opcoes.origens.some((o) => o.endsWith(".google.com")) ? ["https://meet.google.com"] : [];
+        for (const origin of [...this.opcoes.origens, ...chamadas]) {
+            await this.enviar("Browser.grantPermissions", { origin, permissions: ["audioCapture", "videoCapture", "notifications"] }).catch(() => {});
+        }
         await this.enviar("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
         // Para ver as janelas novas que um link abre (e mandá-las para o navegador padrão).
         await this.enviar("Target.setDiscoverTargets", { discover: true });
@@ -103,6 +110,8 @@ class CanalCdp {
         }
         if (endereco.protocol !== "https:" && endereco.protocol !== "http:") return;
         if (this.opcoes.origens.some((origem) => endereco.origin === origem)) return;
+        // O login do Google fica no navegador encaixado. As chamadas (Google Meet) vão para o navegador padrão,
+        // como os links: lá a pergunta de microfone e câmera aparece e a chamada ganha janela própria.
         if (endereco.hostname === "accounts.google.com") return;
         this.levados ??= new Set();
         if (this.levados.has(info.targetId)) return;
