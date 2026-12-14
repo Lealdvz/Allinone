@@ -38,6 +38,18 @@ try {
                 );
             };
 
+            // A página de login da Meta (Instagram, Messenger) pede a chave de acesso sozinha ao carregar, e o
+            // Windows abre "Escolher uma chave de acesso" por cima do programa. Só deixa abrir quando a pessoa
+            // clicou na página (no botão de entrar com chave de acesso, por exemplo).
+            const credenciais = navigator.credentials;
+            if (credenciais?.get) {
+                const pedirOriginal = credenciais.get.bind(credenciais);
+                credenciais.get = (opcoes) =>
+                    opcoes?.publicKey && !navigator.userActivation?.isActive
+                        ? Promise.reject(new DOMException("Chave de acesso só com um clique da pessoa.", "NotAllowedError"))
+                        : pedirOriginal(opcoes);
+            }
+
             const Original = window.Notification;
             if (Original) {
                 window.Notification = class Notification extends Original {
