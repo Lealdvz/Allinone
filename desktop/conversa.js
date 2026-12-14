@@ -87,7 +87,7 @@ const ACHAR_CONVERSA = `(async (nome, rolar = true, naPesquisa = false) => {
 })`;
 
 // Lê a lista de conversas da página: nome, prévia e quantas não lidas cada conversa mostra. Serve para trazer a
-// Todas o que chegou com o programa fechado e para saber o que já foi lido (no celular ou na própria aba).
+// as mensagens recebidas o que chegou com o programa fechado e para saber o que já foi lido (no celular ou na própria aba).
 // Inclui os iframes da mesma origem: o Google Chat monta a lista dentro de um. Devolve null se a página ainda não
 // tem tamanho; { conversas: [] } se não achou nenhuma linha de conversa.
 const LER_CONVERSAS = `(() => {
@@ -219,7 +219,13 @@ const LER_LISTA_INTEIRA = `(async (limite) => {
     const juntar = (leitura) => {
         for (const c of leitura?.conversas ?? []) if (c.nome && !juntas.has(c.nome)) juntas.set(c.nome, c);
     };
-    if (!lista) {
+    // Sem quadros desenhados (página escondida ou ainda abrindo), a lista não troca as linhas ao rolar: fica com o
+    // que está à vista, e a leitura inteira tenta de novo na próxima vez.
+    const desenhando = await new Promise((resolver) => {
+        const espera = setTimeout(() => resolver(false), 1000);
+        requestAnimationFrame(() => (clearTimeout(espera), resolver(true)));
+    });
+    if (!lista || !desenhando) {
         juntar(ler());
         return { conversas: [...juntas.values()], inteira: false };
     }

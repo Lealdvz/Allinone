@@ -1,11 +1,9 @@
 const lista = document.getElementById("contas");
-const todas = document.getElementById("todas");
 const conversas = document.getElementById("conversas");
 const iconeConversas = conversas.querySelector("svg");
 
 document.getElementById("adicionar").addEventListener("click", () => window.appMensagens.adicionar());
 document.getElementById("configuracoes").addEventListener("click", () => window.appMensagens.configuracoes());
-todas.addEventListener("click", () => window.appMensagens.selecionar("todas"));
 conversas.addEventListener("click", () => window.appMensagens.selecionar("conversas"));
 
 function contador(numero) {
@@ -80,10 +78,7 @@ window.appMensagens.aoMudarEstado((estado) => {
     else desenhar(estado);
 });
 
-function desenhar({ contas, ativa, novas, conversas: naoLidasConversas }) {
-    todas.className = ativa === "todas" ? "conta ativa" : "conta";
-    todas.replaceChildren("☰", ...(novas ? [contador(novas)] : []));
-    todas.title = novas ? `Todas as mensagens · ${novas} não lida(s)` : "Todas as mensagens";
+function desenhar({ contas, ativa, conversas: naoLidasConversas }) {
     conversas.className = ativa === "conversas" ? "conta ativa" : "conta";
     conversas.replaceChildren(iconeConversas, ...(naoLidasConversas ? [contador(naoLidasConversas)] : []));
     conversas.title = `Conversas: WhatsApp e Google Chat numa tela só${naoLidasConversas ? ` · ${naoLidasConversas} com não lidas` : ""}`;

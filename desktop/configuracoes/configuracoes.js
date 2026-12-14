@@ -3,15 +3,15 @@ const versao = parametros.get("versao");
 if (versao) document.getElementById("versao").textContent = `versão ${versao}`;
 
 // Cada opção vale assim que é marcada ou desmarcada: não há botão de salvar.
-const voltarParaTodas = document.getElementById("voltarParaTodas");
-voltarParaTodas.checked = parametros.get("voltarParaTodas") === "1";
+const voltarParaTelaUnica = document.getElementById("voltarParaTelaUnica");
+voltarParaTelaUnica.checked = parametros.get("voltarParaTelaUnica") === "1";
 const segundos = document.getElementById("segundosParaVoltar");
 segundos.value = parametros.get("segundosParaVoltar") ?? "0";
-const atualizarEspera = () => (segundos.disabled = !voltarParaTodas.checked);
+const atualizarEspera = () => (segundos.disabled = !voltarParaTelaUnica.checked);
 atualizarEspera();
-voltarParaTodas.addEventListener("change", () => {
+voltarParaTelaUnica.addEventListener("change", () => {
     atualizarEspera();
-    window.configuracoes.alterar({ voltarParaTodas: voltarParaTodas.checked });
+    window.configuracoes.alterar({ voltarParaTelaUnica: voltarParaTelaUnica.checked });
 });
 
 // Grava a cada número válido digitado; fora de 0 a 3600, ao sair do campo ele volta ao último válido.

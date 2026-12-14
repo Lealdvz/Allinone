@@ -9,8 +9,6 @@ const { TIPOS, naoLidasDoTitulo } = require("./servicos");
 
 const LARGURA_BARRA = 72;
 const ICONE = path.join(__dirname, "icone.png");
-/** Aba da caixa de entrada única, com as mensagens de todos os serviços. */
-const TODAS = "todas";
 const MAXIMO_MENSAGENS = 500;
 const ARGUMENTO_OCULTO = "--oculto";
 
@@ -20,8 +18,6 @@ if (!app.requestSingleInstanceLock()) app.quit();
 let janela;
 /** @type {WebContentsView} */
 let barra;
-/** @type {WebContentsView} */
-let caixa;
 let bandeja;
 let saindo = false;
 /** @type {PonteMcp | undefined} */
@@ -32,7 +28,6 @@ const abas = new Map();
 let config;
 /** Mensagens copiadas das notificações, da mais antiga para a mais nova. */
 let mensagens = [];
-/** Mensagens que chegaram depois desta hora contam como novas na aba "Todas". */
 
 // ---------- contas (abas) guardadas entre aberturas ----------
 
@@ -82,7 +77,8 @@ function lerConfig() {
         return {
             contas,
             ativa: typeof lido.ativa === "string" ? lido.ativa : null,
-            voltarParaTodas: lido.voltarParaTodas !== false,
+            // Antes da 0.19, a volta era para a aba Todas: a escolha feita lá continua valendo.
+            voltarParaTelaUnica: (lido.voltarParaTelaUnica ?? lido.voltarParaTodas) !== false,
             mcp: lido.mcp !== false,
             // Conversas marcadas como importantes na tela única ("conta|nome"): ficam sempre no topo.
             importantes: Array.isArray(lido.importantes)
@@ -95,7 +91,7 @@ function lerConfig() {
         return {
             contas: iniciais.map(([tipo, t]) => ({ id: `${tipo}-1`, tipo, nome: t.nome })),
             ativa: null,
-            voltarParaTodas: true,
+            voltarParaTelaUnica: true,
             mcp: true,
             importantes: [],
             segundosParaVoltar: 0,
@@ -223,14 +219,14 @@ function salvarConfig() {
     fs.writeFileSync(arquivoExtras(), JSON.stringify({ contas, importantes: config.importantes }, null, 2));
 }
 
-// ---------- caixa de entrada "Todas" ----------
+// ---------- mensagens recebidas (copiadas das notificações) ----------
 
 const arquivoMensagens = () => path.join(app.getPath("userData"), "mensagens.json");
 
 function lerMensagens() {
     try {
         const lido = JSON.parse(fs.readFileSync(arquivoMensagens(), "utf8"));
-        // Arquivo das versões até a 0.6, sem "lida": conta como lida o que chegou antes da última vez que Todas foi aberta.
+        // Arquivo das versões até a 0.6, sem "lida": conta como lida o que chegou antes da última vez que a antiga aba Todas foi aberta.
         const vistasAte = Number(lido.vistasAte) || Date.now();
         mensagens = Array.isArray(lido.mensagens)
             ? lido.mensagens
@@ -304,8 +300,8 @@ function atualizarNaoLidas(aba, naoLidas) {
 }
 
 /**
- * Confere Todas com a lista de conversas do serviço: conversa sem não lidas marca as mensagens dela como lidas;
- * conversa com não lidas que não está em Todas (chegou com o programa fechado, ou sem notificação) entra.
+ * Confere as mensagens recebidas com a lista de conversas do serviço: conversa sem não lidas marca as mensagens dela como lidas;
+ * conversa com não lidas que não está nelas (chegou com o programa fechado, ou sem notificação) entra.
  */
 function sincronizarComLista(aba, leitura) {
     if (!leitura || !Array.isArray(leitura.conversas)) return;
@@ -332,7 +328,7 @@ function sincronizarComLista(aba, leitura) {
             }
             continue;
         }
-        // Já está em Todas: como não lida, ou com a mesma mensagem (que a pessoa marcou como lida aqui).
+        // Já está nas recebidas: como não lida, ou com a mesma mensagem (que a pessoa marcou como lida aqui).
         if (daConversa.some((m) => !m.lida || mesmoTexto(m.corpo, previa))) continue;
         mensagens.push({
             id: randomUUID(),
@@ -345,7 +341,7 @@ function sincronizarComLista(aba, leitura) {
             icone: "",
             quando: Date.now(),
             lida: false,
-            // Conversa silenciada no serviço entra em Todas, mas não faz piscar a barra de tarefas.
+            // Conversa silenciada no serviço entra nas recebidas, mas não faz piscar a barra de tarefas.
             ...(silenciada ? { silenciada: true } : {}),
         });
         mudou = true;
@@ -411,38 +407,9 @@ function mostrarLeituraDasListas() {
     });
 }
 
-function marcarTodasComoLidas() {
-    for (const m of mensagens) m.lida = true;
-    salvarMensagens();
-    enviarEstado();
-}
-
 function esquecerMensagensDa(conta) {
     mensagens = mensagens.filter((m) => m.conta !== conta);
     salvarMensagens();
-}
-
-/** Abre a conversa de um grupo de mensagens de "Todas" (a primeira é a mais recente) e marca todas como lidas. */
-function abrirMensagem(ids) {
-    const grupo = ids.map((id) => mensagens.find((m) => m.id === id)).filter(Boolean);
-    const mensagem = grupo[0];
-    const aba = mensagem && abas.get(mensagem.conta);
-    if (!aba) return;
-    const naoLidas = grupo.filter((m) => !m.lida && m.conta === mensagem.conta);
-    if (naoLidas.length) {
-        for (const m of naoLidas) m.lida = true;
-        salvarMensagens();
-    }
-    // WhatsApp e Google Chat abrem na tela única, para responder sem sair dela; os outros, na aba do serviço.
-    if (daTelaUnica(aba) && mensagem.titulo) {
-        mostrar(CONVERSAS);
-        unificada.webContents.send("abrir-aqui", { conta: aba.conta.id, nome: mensagem.titulo });
-        abrirNaTelaUnica(aba.conta.id, mensagem.titulo);
-        return;
-    }
-    mostrar(aba.conta.id);
-    if (aba.encaixe) void aba.encaixe.abrirConversa(mensagem.titulo, mensagem.ref);
-    else void abrirConversaNaAba(aba.view.webContents, mensagem.titulo, mensagem.ref);
 }
 
 /**
@@ -883,21 +850,9 @@ async function executarParaClaude(ferramenta, argumentos) {
     }
 }
 
-async function limparMensagens() {
-    const ok = await confirmar(
-        "Limpar a caixa de entrada Todas?",
-        "Apaga deste computador a cópia das mensagens. As conversas nos serviços não são tocadas.",
-        "Limpar",
-    );
-    if (!ok) return;
-    mensagens = [];
-    salvarMensagens();
-    enviarEstado();
-}
-
 // ---------- tela única de conversas (WhatsApp e Google Chat juntos) ----------
 
-/** Aba da tela única: as conversas novas e não lidas do WhatsApp (todas as contas) e do Google Chat. */
+/** Aba da tela única: as conversas do WhatsApp (todas as contas) e do Google Chat. */
 const CONVERSAS = "conversas";
 const TIPOS_DA_TELA_UNICA = new Set(["whatsapp", "googlechat"]);
 const daTelaUnica = (aba) => TIPOS_DA_TELA_UNICA.has(aba.conta.tipo);
@@ -907,7 +862,7 @@ const UM_DIA = 24 * 60 * 60 * 1000;
  * Com a tela única na frente, as abas dela ficam visíveis por baixo, cobertas: página escondida não recebe clique
  * nem tecla (o Chromium descarta), e a conversa não abriria.
  */
-// As abas do WhatsApp ficam sempre desenhadas, por baixo da que está à vista (seja a tela única, Todas, o Google
+// As abas do WhatsApp ficam sempre desenhadas, por baixo da que está à vista (seja a tela única, o Google
 // Chat ou outra aba): escondida, a página para de montar a lista e as mensagens, e nem a tela única nem o Claude
 // conseguem abrir uma conversa. O Google Chat não entra (é uma janela à parte, encaixada).
 const porBaixoDaTelaUnica = (aba) => daTelaUnica(aba) && Boolean(aba.view);
@@ -1348,19 +1303,19 @@ function mostrar(id, { focar = true } = {}) {
     const destino = abas.get(id);
     // Sem Edge nem Chrome, o serviço encaixado abre no navegador padrão.
     if (destino?.encaixe && !Encaixe.disponivel()) return abrirNoNavegador(TIPOS[destino.conta.tipo].url);
-    if (id !== TODAS && id !== CONVERSAS && !destino) id = TODAS;
-    // Todas e a tela única são páginas do próprio programa, não de um serviço.
-    const painel = id === TODAS ? caixa : id === CONVERSAS ? unificada : null;
+    // A aba que não existe mais (ou a antiga Todas, guardada como a última aberta) vira a tela única.
+    if (!destino) id = CONVERSAS;
+    // A tela única é página do próprio programa, não de um serviço.
+    const painel = id === CONVERSAS ? unificada : null;
     config.ativa = id;
     for (const [idAba, aba] of abas) {
         aba.view?.setVisible(idAba === id || aba.aquecendo || porBaixoDaTelaUnica(aba));
         if (idAba === id && aba.view) aba.desenhada = true;
         if (aba.encaixe && idAba !== id) aba.encaixe.esconder();
     }
-    caixa.setVisible(id === TODAS);
     unificada.setVisible(id === CONVERSAS);
     // A que aparece fica por cima das abas que ainda estão sendo aquecidas.
-    janela.contentView.addChildView(painel ?? destino.view ?? caixa);
+    janela.contentView.addChildView(painel ?? destino.view ?? unificada);
     posicionar();
     if (destino?.encaixe && !painel) destino.encaixe.mostrar(areaFisica());
     if (focar) (painel ?? destino.view)?.webContents.focus();
@@ -1376,7 +1331,6 @@ function posicionar() {
     const { width, height } = janela.getContentBounds();
     const conteudo = { x: LARGURA_BARRA, y: 0, width: Math.max(0, width - LARGURA_BARRA), height };
     barra.setBounds({ x: 0, y: 0, width: LARGURA_BARRA, height });
-    caixa.setBounds(conteudo);
     unificada.setBounds(conteudo);
     for (const { view } of abas.values()) view?.setBounds(conteudo);
     abas.get(config.ativa)?.encaixe?.posicionar(areaFisica());
@@ -1398,16 +1352,11 @@ function enviarEstado() {
         acessoClaude: acessoDoClaude(c).liberado,
     }));
     const total = contas.reduce((soma, c) => soma + c.naoLidas, 0);
-    const novas = mensagens.filter((m) => !m.lida).length;
-    barra.webContents.send("estado", { contas, ativa: config.ativa, novas, conversas: totalDaTelaUnica() });
+    barra.webContents.send("estado", { contas, ativa: config.ativa, conversas: totalDaTelaUnica() });
     enviarListaUnificada();
-    caixa.webContents.send("mensagens", {
-        mensagens: mensagens.map((m) => ({ ...m, ...TIPOS[m.tipo], url: undefined, origens: undefined })),
-        contas,
-    });
     janela.setTitle(total ? `(${total}) AppMensagens` : "AppMensagens");
     bandeja?.setToolTip(total ? `AppMensagens: ${total} não lida(s)` : "AppMensagens");
-    // Pisca o botão na barra de tarefas a cada mensagem nova em Todas, menos das conversas silenciadas no serviço.
+    // Pisca o botão na barra de tarefas a cada mensagem nova, menos das conversas silenciadas no serviço.
     // O contador do título não entra: ele também conta as silenciadas. Para de piscar quando a janela ganha o foco.
     const paraAvisar = naoLidasQueAvisam();
     if (paraAvisar > novasAnteriores && !janela.isFocused()) janela.flashFrame(true);
@@ -1478,7 +1427,7 @@ async function removerAba(id) {
     abas.delete(id);
     esquecerMensagensDa(id);
     config.contas = config.contas.filter((c) => c.id !== id);
-    mostrar(config.ativa === id ? TODAS : config.ativa);
+    mostrar(config.ativa === id ? CONVERSAS : config.ativa);
 }
 
 function menuDaConta(id) {
@@ -1596,7 +1545,7 @@ function abrirConfiguracoes() {
     void janelaConfiguracoes.loadFile(path.join(__dirname, "configuracoes", "index.html"), {
         query: {
             versao: require("./package.json").version,
-            voltarParaTodas: config.voltarParaTodas ? "1" : "0",
+            voltarParaTelaUnica: config.voltarParaTelaUnica ? "1" : "0",
             segundosParaVoltar: String(config.segundosParaVoltar),
         },
     });
@@ -1680,16 +1629,6 @@ function criarJanela() {
     barra.webContents.on("did-finish-load", enviarEstado);
     void barra.webContents.loadFile(path.join(__dirname, "barra", "index.html"));
 
-    caixa = new WebContentsView({
-        webPreferences: { preload: path.join(__dirname, "caixa", "preload.js"), contextIsolation: true, sandbox: true },
-    });
-    caixa.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    caixa.webContents.on("will-navigate", (evento) => evento.preventDefault());
-    caixa.setVisible(false);
-    janela.contentView.addChildView(caixa);
-    caixa.webContents.on("did-finish-load", enviarEstado);
-    void caixa.webContents.loadFile(path.join(__dirname, "caixa", "index.html"));
-
     unificada = new WebContentsView({
         webPreferences: { preload: path.join(__dirname, "conversas", "preload.js"), contextIsolation: true, sandbox: true, spellcheck: true },
     });
@@ -1705,7 +1644,7 @@ function criarJanela() {
     void unificada.webContents.loadFile(path.join(__dirname, "conversas", "index.html"));
 
     for (const conta of config.contas) criarAba(conta);
-    mostrar(config.ativa ?? TODAS);
+    mostrar(config.ativa ?? CONVERSAS);
 
     janela.on("resize", posicionar);
     // Ao voltar para a janela, o Electron põe o teclado nas abas dele: devolve ao navegador encaixado.
@@ -1715,16 +1654,16 @@ function criarJanela() {
             if (ativa?.encaixe) return ativa.encaixe.focar();
             // Escondido enquanto a janela estava sem foco, o Google Chat pode ter ficado com o teclado.
             for (const aba of abas.values()) aba.encaixe?.liberarTeclado();
-            (ativa?.view ?? caixa).webContents.focus();
+            (ativa?.view ?? unificada).webContents.focus();
         }, 0),
     );
     // Ao passar para um monitor com outra escala, a área em pixels físicos muda.
     janela.on("moved", posicionar);
     janela.on("focus", () => janela.flashFrame(false));
-    // Volta para Todas depois do tempo sem foco escolhido nas configurações; voltar à janela antes cancela.
+    // Volta para a tela única depois do tempo sem foco escolhido nas configurações; voltar à janela antes cancela.
     janela.on("blur", () => {
         clearTimeout(esperaParaVoltar);
-        esperaParaVoltar = setTimeout(voltarParaTodasSeSaiu, Math.max(400, config.segundosParaVoltar * 1000));
+        esperaParaVoltar = setTimeout(voltarParaTelaUnicaSeSaiu, Math.max(400, config.segundosParaVoltar * 1000));
     });
     janela.on("focus", () => clearTimeout(esperaParaVoltar));
     // Fechar só esconde: o programa segue na bandeja recebendo as notificações.
@@ -1736,17 +1675,17 @@ function criarJanela() {
 }
 
 /**
- * A pessoa foi para outro programa: a janela volta para Todas. Diálogos do próprio programa (renomear, Configurações,
+ * A pessoa foi para outro programa: a janela volta para a tela única. Diálogos do próprio programa (renomear, Configurações,
  * escolher imagem) e o navegador encaixado do Google Chat, com os menus dele, contam como a mesma janela.
  */
 let esperaParaVoltar;
 
-function voltarParaTodasSeSaiu() {
-    if (!config.voltarParaTodas || saindo || config.ativa === TODAS || config.ativa === CONVERSAS || janela.isFocused()) return;
+function voltarParaTelaUnicaSeSaiu() {
+    if (!config.voltarParaTelaUnica || saindo || config.ativa === CONVERSAS || janela.isFocused()) return;
     const pid = processoEmPrimeiroPlano();
     if (!pid || pid === process.pid) return;
     if ([...abas.values()].some((aba) => aba.encaixe?.processo?.pid === pid)) return;
-    mostrar(TODAS, { focar: false });
+    mostrar(CONVERSAS, { focar: false });
 }
 
 function criarBandeja() {
@@ -1794,11 +1733,10 @@ ipcMain.on("adicionar", (evento) => daBarra(evento) && menuAdicionar());
 ipcMain.on("configuracoes", (evento) => daBarra(evento) && abrirConfiguracoes());
 ipcMain.on("configurar", (evento, opcoes) => {
     if (evento.sender !== janelaConfiguracoes?.webContents || !opcoes) return;
-    if (typeof opcoes.voltarParaTodas === "boolean") config.voltarParaTodas = opcoes.voltarParaTodas;
+    if (typeof opcoes.voltarParaTelaUnica === "boolean") config.voltarParaTelaUnica = opcoes.voltarParaTelaUnica;
     if (segundosValidos(opcoes.segundosParaVoltar)) config.segundosParaVoltar = opcoes.segundosParaVoltar;
     salvarConfig();
 });
-const daCaixa = (evento) => evento.sender === caixa?.webContents;
 const abaDoRemetente = (evento) => [...abas.values()].find((a) => a.view?.webContents === evento.sender);
 
 const daTela = (evento) => evento.sender === unificada?.webContents;
@@ -1898,12 +1836,6 @@ ipcMain.on("tela-abrir-aba", (evento, conta) => {
     if (daTela(evento) && typeof conta === "string" && abas.has(conta)) mostrar(conta);
 });
 
-ipcMain.on("abrir-mensagem", (evento, ids) => {
-    const valido = Array.isArray(ids) && ids.length > 0 && ids.length <= MAXIMO_MENSAGENS && ids.every((id) => typeof id === "string");
-    if (daCaixa(evento) && valido) abrirMensagem(ids);
-});
-ipcMain.on("limpar-mensagens", (evento) => daCaixa(evento) && void limparMensagens());
-ipcMain.on("marcar-lidas", (evento) => daCaixa(evento) && marcarTodasComoLidas());
 ipcMain.on("renomear", (evento, nome) => {
     if (!dialogoRenomear || evento.sender !== dialogoRenomear.webContents) return;
     renomear(contaRenomeando, nome);

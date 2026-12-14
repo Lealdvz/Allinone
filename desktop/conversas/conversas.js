@@ -1,4 +1,4 @@
-// Tela única: as conversas novas e não lidas do WhatsApp (empresarial e particular) e do Google Chat, numa lista
+// Tela única: as conversas do WhatsApp (empresarial e particular) e do Google Chat, numa lista
 // só. A conversa abre aqui mesmo, e a resposta sai pela conta certa; a etiqueta diz de onde é cada uma.
 const lista = document.getElementById("lista");
 const listaVazia = document.getElementById("lista-vazia");
@@ -174,7 +174,7 @@ function abrirItem(li) {
 
 lista.addEventListener("click", (evento) => abrirItem(evento.target.closest(".item")));
 
-// Aberta de fora (clique numa mensagem em Todas): o programa já pediu a conversa, aqui só passa a mostrá-la.
+// Aberta de fora (pelo programa): o programa já pediu a conversa, aqui só passa a mostrá-la.
 window.tela.aoAbrirDeFora(({ conta, nome }) => {
     guardarRascunho();
     aberta = { conta, nome };

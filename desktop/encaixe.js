@@ -128,7 +128,7 @@ class Encaixe {
      * @param {string} opcoes.perfil pasta do perfil do navegador, só deste serviço
      * @param {() => number} opcoes.pai HWND da janela do AppMensagens
      * @param {string[]} opcoes.origens origens do serviço, que podem mostrar notificações
-     * @param {(dados: object) => void} opcoes.aoNotificar notificação nova, para a caixa "Todas"
+     * @param {(dados: object) => void} opcoes.aoNotificar notificação nova, para as mensagens recebidas
      * @param {() => void} opcoes.aoClicar clique numa notificação do serviço
      * @param {(titulo: string) => void} opcoes.aoMudarTitulo
      * @param {(erro: string) => void} opcoes.aoFalhar
@@ -167,7 +167,7 @@ class Encaixe {
                 "--disable-background-timer-throttling",
                 "--disable-renderer-backgrounding",
                 "--disable-backgrounding-occluded-windows",
-                // Canal por pipe (pontas 3 e 4 abaixo) para copiar as notificações para a caixa "Todas".
+                // Canal por pipe (pontas 3 e 4 abaixo) para copiar as notificações para as mensagens recebidas.
                 "--remote-debugging-pipe",
             ],
             { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
@@ -188,7 +188,7 @@ class Encaixe {
             aoClicar: this.opcoes.aoClicar,
             aoAbrirLink: this.opcoes.aoAbrirLink,
         });
-        // Sem o canal o serviço funciona igual na aba; só as mensagens não entram em "Todas".
+        // Sem o canal o serviço funciona igual na aba; só as mensagens não entram nas recebidas.
         this.canal.iniciar().catch(() => {});
         const inicio = Date.now();
         processo.on("exit", () => {
@@ -241,7 +241,7 @@ class Encaixe {
     }
 
     /**
-     * Abre a conversa de uma mensagem de "Todas": clica no nome do contato na lista de conversas; sem achar,
+     * Abre a conversa de uma mensagem recebida: clica no nome do contato na lista de conversas; sem achar,
      * repete o clique na notificação original, que só existe enquanto a página não recarregou.
      */
     async abrirConversa(nome, ref) {
