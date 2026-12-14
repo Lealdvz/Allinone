@@ -22,14 +22,14 @@ Na tela de login do Instagram e do Messenger, o Windows pode abrir "Escolher uma
 Meta oferecendo login por passkey. Cancele para entrar com senha.
 
 **Google Chat (GC):** o Google recusa login dentro de navegadores embutidos. Por isso o programa abre o
-Google Chat no Microsoft Edge (ou no Chrome, se não houver Edge) em modo app e encaixa a janela dele na aba,
-sem barra de título: na tela, fica igual às outras abas. O Edge usa um perfil só do programa, guardado em
+Google Chat no navegador padrão do Windows (Chrome ou Edge; se o padrão for outro, o Edge) em modo app e encaixa a janela dele na aba,
+sem barra de título: na tela, fica igual às outras abas. O navegador usa um perfil só do programa, guardado em
 `%APPDATA%\AppMensagens\navegador`, então o login é feito uma vez dentro da aba e não se mistura com o seu
-Edge. As notificações do Chat entram em "Todas", como as dos outros serviços: o programa abre o Edge com um
+navegador do dia a dia. As notificações do Chat entram em "Todas", como as dos outros serviços: o programa abre o navegador com um
 canal de depuração por pipe (`--remote-debugging-pipe`, sem porta de rede que outro programa alcance), copia
 cada notificação das páginas do Chat e libera as notificações para elas. Os limites:
 - o contador da aba vem do título da página;
-- as outras permissões (microfone, câmera) são as do Edge, não as regras do programa;
+- microfone e câmera ficam liberados para o Chat e o Meet; as janelas de chamada do Meet abrem no navegador padrão;
 - funciona só no Windows, com Edge ou Chrome instalado; sem eles, o botão abre o Chat no navegador padrão.
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.

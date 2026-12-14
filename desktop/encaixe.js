@@ -1,6 +1,6 @@
-// Abre um serviço no Edge (ou Chrome) em modo app, com perfil próprio do programa, e encaixa a janela
+// Abre um serviço no navegador padrão do Windows (Chrome ou Edge) em modo app, com perfil próprio do programa, e encaixa a janela
 // dele dentro da janela do AppMensagens. Serve para o Google Chat, que recusa login em navegador embutido.
-const { spawn } = require("node:child_process");
+const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { CanalCdp } = require("./cdp");
@@ -47,12 +47,37 @@ const WM_CLOSE = 0x0010;
 const SW_HIDE = 0;
 const SW_SHOW = 5;
 
+/** Navegador escolhido como padrão no Windows: "chrome", "edge" ou "" (outro, ou não deu para ler). */
+function navegadorPadrao() {
+    try {
+        const saida = execFileSync(
+            "reg",
+            ["query", "HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice", "/v", "ProgId"],
+            { encoding: "utf8", windowsHide: true, timeout: 3000 },
+        );
+        if (/ChromeHTML/i.test(saida)) return "chrome";
+        if (/MSEdgeHTM/i.test(saida)) return "edge";
+    } catch {
+        // sem a chave: fica a ordem de sempre
+    }
+    return "";
+}
+
+/** Executável do navegador: o padrão do Windows, se for Chrome ou Edge; senão, o que estiver instalado. */
+let executavelEscolhido;
 function navegadorDoSistema() {
+    if (executavelEscolhido !== undefined) return executavelEscolhido; // lido uma vez por abertura do programa
     const pastas = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean);
-    return [
-        ...pastas.map((p) => path.join(p, "Microsoft", "Edge", "Application", "msedge.exe")),
-        ...pastas.map((p) => path.join(p, "Google", "Chrome", "Application", "chrome.exe")),
-    ].find((caminho) => fs.existsSync(caminho));
+    const edge = pastas.map((p) => path.join(p, "Microsoft", "Edge", "Application", "msedge.exe"));
+    const chrome = pastas.map((p) => path.join(p, "Google", "Chrome", "Application", "chrome.exe"));
+    const ordem = navegadorPadrao() === "chrome" ? [...chrome, ...edge] : [...edge, ...chrome];
+    executavelEscolhido = ordem.find((caminho) => fs.existsSync(caminho));
+    return executavelEscolhido;
+}
+
+/** Pasta de perfil de cada navegador: Chrome e Edge não podem dividir a mesma. */
+function perfilPara(perfil, executavel) {
+    return /chrome\.exe$/i.test(executavel) ? `${perfil}-chrome` : perfil;
 }
 
 function tituloDa(janela) {
@@ -125,14 +150,14 @@ class Encaixe {
     iniciar() {
         if (this.processo) return;
         const executavel = navegadorDoSistema();
-        if (!executavel) return this.opcoes.aoFalhar("Não achei o Microsoft Edge nem o Google Chrome neste computador.");
+        if (!executavel) return this.opcoes.aoFalhar("Não achei o Google Chrome nem o Microsoft Edge neste computador.");
         // Perfil próprio: o login fica com o programa, e o processo aberto é o dono da janela que vamos encaixar.
         // A janela nasce fora da tela, para não piscar antes de ser encaixada.
         this.processo = spawn(
             executavel,
             [
                 `--app=${this.opcoes.url}`,
-                `--user-data-dir=${this.opcoes.perfil}`,
+                `--user-data-dir=${perfilPara(this.opcoes.perfil, executavel)}`,
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--window-position=-32000,-32000",
@@ -337,7 +362,9 @@ class Encaixe {
     async apagarPerfil() {
         const processo = this.encerrar();
         if (processo && processo.exitCode === null) await new Promise((resolver) => processo.once("exit", resolver));
-        await fs.promises.rm(this.opcoes.perfil, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+        for (const pasta of [this.opcoes.perfil, `${this.opcoes.perfil}-chrome`]) {
+            await fs.promises.rm(pasta, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+        }
     }
 }
 
