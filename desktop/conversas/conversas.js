@@ -241,6 +241,56 @@ function comLinks(texto) {
     return pedaco;
 }
 
+// ---------- reagir com emoji (como no WhatsApp: passar o mouse, 😊, escolher) ----------
+const REACOES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+let bandeja = null;
+
+function fecharBandeja() {
+    bandeja?.remove();
+    bandeja = null;
+}
+
+function abrirBandeja(botao, ref) {
+    fecharBandeja();
+    bandeja = criar("div", "bandeja-reacoes");
+    bandeja.setAttribute("role", "menu");
+    for (const emoji of REACOES) {
+        const opcao = criar("button", "opcao-reacao", emoji);
+        opcao.type = "button";
+        opcao.title = "Reagir com " + emoji;
+        opcao.addEventListener("click", (evento) => {
+            evento.stopPropagation();
+            fecharBandeja();
+            avisar("Reagindo com " + emoji + "…");
+            window.tela.reagir(aberta.conta, ref, emoji);
+        });
+        bandeja.append(opcao);
+    }
+    document.body.append(bandeja);
+    const r = botao.getBoundingClientRect();
+    const largura = bandeja.offsetWidth;
+    bandeja.style.left = Math.max(8, Math.min(innerWidth - largura - 8, r.left + r.width / 2 - largura / 2)) + "px";
+    bandeja.style.top = Math.max(8, r.top - bandeja.offsetHeight - 6) + "px";
+}
+
+document.addEventListener("click", (evento) => {
+    if (bandeja && !bandeja.contains(evento.target)) fecharBandeja();
+});
+document.addEventListener("keydown", (evento) => {
+    if (evento.key === "Escape") fecharBandeja();
+});
+
+/** Aviso curto no rodapé da conversa (resultado da reação). */
+let avisoAtual = null;
+function avisar(texto, erro = false) {
+    avisoAtual?.remove();
+    avisoAtual = criar("div", erro ? "aviso-rapido erro" : "aviso-rapido", texto);
+    document.body.append(avisoAtual);
+    const este = avisoAtual;
+    setTimeout(() => este.remove(), erro ? 6000 : 2500);
+}
+window.tela.aoReagir(({ ok, erro }) => avisar(ok ? "Reação enviada." : erro || "Não consegui reagir.", !ok));
+
 function bolhaDe(mensagem, anterior, emGrupo) {
     if (mensagem.separador) return criar("div", "separador", mensagem.separador);
     // Sem autor nem lado (Google Chat): cada linha da conversa, como veio da página.
@@ -280,6 +330,17 @@ function bolhaDe(mensagem, anterior, emGrupo) {
     if (mensagem.reacoes) {
         bolha.classList.add("com-reacoes");
         bolha.append(criar("span", "reacoes", mensagem.reacoes));
+    }
+    // Reagir: o botão aparece com o mouse em cima do balão (só no WhatsApp, que marca cada mensagem).
+    if (mensagem.ref) {
+        const botao = criar("button", "botao-reagir", "😊");
+        botao.type = "button";
+        botao.title = "Reagir";
+        botao.addEventListener("click", (evento) => {
+            evento.stopPropagation();
+            abrirBandeja(botao, mensagem.ref);
+        });
+        bolha.append(botao);
     }
     return bolha;
 }

@@ -129,3 +129,14 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 .audio-mensagem.tocando .barra-audio::after { content: ""; position: absolute; inset: 0; width: 30%; background: #00a884; animation: audio-andando 1.2s linear infinite; }
 @keyframes audio-andando { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 .tempo-audio { font-size: 12px; opacity: 0.7; min-width: 32px; }
+
+/* Reagir com emoji */
+.bolha { position: relative; }
+.botao-reagir { position: absolute; top: 50%; transform: translateY(-50%); right: -38px; width: 30px; height: 30px; border-radius: 50%; border: none; background: rgba(255, 255, 255, 0.95); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); font-size: 16px; cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.bolha.minha .botao-reagir { right: auto; left: -38px; }
+.bolha:hover .botao-reagir, .botao-reagir:focus-visible { opacity: 1; }
+.bandeja-reacoes { position: fixed; z-index: 50; display: flex; gap: 2px; padding: 6px 8px; border-radius: 24px; background: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2); }
+.opcao-reacao { width: 38px; height: 38px; border: none; border-radius: 50%; background: transparent; font-size: 22px; cursor: pointer; transition: transform 0.1s; }
+.opcao-reacao:hover { background: #f0f2f5; transform: scale(1.15); }
+.aviso-rapido { position: fixed; z-index: 60; left: 50%; bottom: 90px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: #3b4a54; color: #fff; font-size: 13px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
+.aviso-rapido.erro { background: #c0392b; }

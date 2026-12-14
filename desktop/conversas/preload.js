@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld("tela", {
     alternarImportante: (conta, nome) => ipcRenderer.send("tela-importante", conta, nome),
     enviar: (pedido) => ipcRenderer.send("tela-enviar", pedido),
     abrirNaAba: (conta) => ipcRenderer.send("tela-abrir-aba", conta),
+    reagir: (conta, ref, emoji) => ipcRenderer.send("tela-reagir", conta, ref, emoji),
+    aoReagir: (funcao) => ipcRenderer.on("reacao", (_evento, dados) => funcao(dados)),
     tocarAudio: (conta, id) => ipcRenderer.send("tela-audio", conta, id),
     abrirLink: (url) => ipcRenderer.send("tela-link", url),
     conversarCom: (conta, pessoa) => ipcRenderer.send("tela-conversar", conta, pessoa),

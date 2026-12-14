@@ -2,7 +2,7 @@ const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, Tray, clipboard, 
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { ACHAR_CONVERSA, ACHAR_PESQUISA, PRIMEIRO_RESULTADO, TOCAR_AUDIO, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
+const { ACHAR_CONVERSA, ACHAR_PESQUISA, PRIMEIRO_RESULTADO, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, TOCAR_AUDIO, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
 const { Encaixe, processoEmPrimeiroPlano } = require("./encaixe");
 const { PonteMcp } = require("./ponte-mcp");
 const { TIPOS, naoLidasDoTitulo } = require("./servicos");
@@ -1790,6 +1790,43 @@ ipcMain.on("tela-audio", (evento, conta, id) => {
         .then(() => pausa(700))
         .then(() => atualizarConversaAberta())
         .catch(() => {});
+});
+// Reação a uma mensagem da conversa aberta na tela única, pelo WhatsApp por baixo: mouse em cima da mensagem,
+// botão de reagir e o emoji da bandeja.
+const REACOES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+async function reagir(aba, ref, emoji) {
+    const pagina = paginaDa(aba);
+    const ponto = await pagina.avaliar(`${PONTO_DA_MENSAGEM}(${JSON.stringify(ref)})`);
+    if (!ponto) throw new Error("A mensagem saiu da tela do WhatsApp. Abra a conversa de novo e tente outra vez.");
+    await pausa(250);
+    let botao = null;
+    for (let i = 0; i < 8 && !botao; i++) {
+        await pagina.comEntrada((enviar) => enviar("Input.dispatchMouseEvent", { type: "mouseMoved", x: ponto.x + (i % 2), y: ponto.y }));
+        await pausa(200);
+        botao = await pagina.avaliar(`${BOTAO_REAGIR}(${JSON.stringify(ref)})`);
+    }
+    if (!botao) throw new Error("O WhatsApp não mostrou o botão de reagir nesta mensagem.");
+    await pagina.comEntrada((enviar) => clicar(enviar, botao));
+    let alvo = null;
+    for (let i = 0; i < 10 && !alvo; i++) {
+        await pausa(200);
+        alvo = await pagina.avaliar(`${EMOJI_DA_REACAO}(${JSON.stringify(emoji)})`);
+    }
+    if (!alvo) {
+        await pagina.comEntrada((enviar) => enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }));
+        throw new Error("Não achei o emoji na bandeja de reações do WhatsApp.");
+    }
+    await pagina.comEntrada((enviar) => clicar(enviar, alvo));
+}
+ipcMain.on("tela-reagir", (evento, conta, ref, emoji) => {
+    const aba = abas.get(conta);
+    if (!daTela(evento) || !textoValido(ref, 20) || !REACOES.includes(emoji) || aba?.conta.tipo !== "whatsapp" || !aba.view) return;
+    void naFila(aba, () => reagir(aba, ref, emoji))
+        .then(() => ({ ok: true }), (erro) => ({ ok: false, erro: erro instanceof Error ? erro.message : String(erro) }))
+        .then((resposta) => {
+            unificada.webContents.send("reacao", { ref, ...resposta });
+            return pausa(600).then(() => atualizarConversaAberta());
+        });
 });
 // Link clicado numa mensagem da tela única: navegador padrão do Windows.
 ipcMain.on("tela-link", (evento, url) => {
