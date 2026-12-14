@@ -38,7 +38,11 @@ const ACHAR_CONVERSA = `(async (nome) => {
         if (r.top < 0 || r.bottom > innerHeight) {
             achado.el.scrollIntoView({ block: "center" });
             await esperar(300);
-            r = achado.el.getBoundingClientRect();
+            // Ao rolar, a lista redesenha as linhas: o elemento achado pode já ter saído da página (medido, dá 0×0,
+            // e o clique caía no alto da lista). Procura de novo.
+            const novo = achar();
+            if (!novo || novo.r.top < 0 || novo.r.bottom > innerHeight) return false;
+            r = novo.r;
         }
         return { x: Math.round(r.left + Math.min(r.width, 120) / 2), y: Math.round(r.top + r.height / 2) };
     };

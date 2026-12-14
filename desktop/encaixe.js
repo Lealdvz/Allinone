@@ -30,6 +30,8 @@ function api() {
         AttachThreadInput: user32.func("int __stdcall AttachThreadInput(uint32_t de, uint32_t para, int juntar)"),
         SetFocus: user32.func("intptr_t __stdcall SetFocus(intptr_t janela)"),
         GetForegroundWindow: user32.func("intptr_t __stdcall GetForegroundWindow()"),
+        GetFocus: user32.func("intptr_t __stdcall GetFocus()"),
+        IsChild: user32.func("bool __stdcall IsChild(intptr_t pai, intptr_t janela)"),
     };
     return win32;
 }
@@ -254,6 +256,21 @@ class Encaixe {
     esconder() {
         this.visivel = false;
         this.aplicar();
+        this.liberarTeclado();
+    }
+
+    /**
+     * Escondido, o navegador não pode ficar com o teclado: com as filas de entrada juntas (veja focar), o foco do
+     * Windows pode continuar na janela escondida dele, e o que se digita nas outras abas vai para ela. Devolve o foco
+     * à janela do programa.
+     */
+    liberarTeclado() {
+        if (this.visivel || !this.moldura) return;
+        const w = api();
+        const foco = w.GetFocus();
+        if (!foco || (foco !== this.moldura && !w.IsChild(this.moldura, foco))) return;
+        const pai = this.opcoes.pai();
+        if (pai) w.SetFocus(pai);
     }
 
     aplicar() {
