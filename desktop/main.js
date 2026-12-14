@@ -929,8 +929,6 @@ function guardarListaDaTelaUnica(aba, conversas) {
     enviarListaUnificada();
 }
 
-const PESO_DA_ETIQUETA = { empresarial: 0, gc: 1, "sem-uso": 2, particular: 3 };
-
 /** Marca ou desmarca uma conversa como importante na tela única. */
 function alternarImportante(contaId, nome) {
     if (!abas.has(contaId)) return;
@@ -974,17 +972,10 @@ function listaUnificada() {
             itens.push({ ...base, nome: m.titulo, previa: m.corpo, naoLidas: m.lida ? 0 : 1, quando: m.quando, foto: m.icone ?? "", importante });
         }
     }
-    // Importantes no topo; logo abaixo, as conversas com mensagem nova, a mais recente primeiro, de qualquer conta
-    // (a silenciada não sobe); depois empresarial, Google Chat, WhatsApp sem uso marcado e, por último, o particular.
-    // Dentro de cada grupo, a conversa com novidade mais recente primeiro.
+    // Como no WhatsApp, pela hora: importantes no topo; depois as conversas com mensagem nova (a silenciada não sobe);
+    // depois as demais. Em cada grupo, a novidade mais recente primeiro, de qualquer conta.
     const nova = (item) => Number(item.naoLidas > 0 && !item.silenciada);
-    return itens.sort(
-        (a, b) =>
-            Number(b.importante) - Number(a.importante) ||
-            nova(b) - nova(a) ||
-            (nova(a) ? 0 : PESO_DA_ETIQUETA[a.etiqueta.tipo] - PESO_DA_ETIQUETA[b.etiqueta.tipo]) ||
-            b.quando - a.quando,
-    );
+    return itens.sort((a, b) => Number(b.importante) - Number(a.importante) || nova(b) - nova(a) || b.quando - a.quando);
 }
 
 function enviarListaUnificada() {
