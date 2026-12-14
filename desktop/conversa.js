@@ -3,7 +3,7 @@
 // pessoa faria: a lista só desenha as conversas perto da parte visível. Devolve o centro do nome, em pixels da
 // página, para o programa clicar; null se a página ainda não tem tamanho; false se procurou e não achou.
 // O texto roda dentro da página: não pode usar nada deste módulo.
-const ACHAR_CONVERSA = `(async (nome, rolar = true) => {
+const ACHAR_CONVERSA = `(async (nome, rolar = true, naPesquisa = false) => {
     // O mesmo emoji vem às vezes com o seletor de variação (U+FE0F) e às vezes sem, conforme a fonte (aviso ou
     // lista); marcas invisíveis de direção também variam. Comparar sem eles.
     const normalizar = (texto) =>
@@ -27,12 +27,21 @@ const ACHAR_CONVERSA = `(async (nome, rolar = true) => {
         const coluna = Math.round(r.left / 40), daLista = lista && Math.round(lista.getBoundingClientRect().left / 40);
         if (!lista || coluna < daLista || (coluna === daLista && el.clientHeight > lista.clientHeight)) lista = el;
     }
+    // Altura do título "Mensagens" da pesquisa: o que vem abaixo dele são mensagens, não conversas.
+    const abaixoDeMensagens = (el) => {
+        const cabeca = [...document.querySelectorAll("div, span, h2, h3")].find(
+            (c) => !c.children.length && /^(mensagens|messages)$/i.test(c.textContent.trim()) && c.getBoundingClientRect().left < innerWidth * 0.5,
+        );
+        return Boolean(cabeca) && el.getBoundingClientRect().top > cabeca.getBoundingClientRect().top;
+    };
     const achar = () => {
         const achados = [];
         for (const el of (lista ?? document).querySelectorAll("span, div, a, h2, h3, p")) {
             if (el.children.length > 3) continue;
             // O que está escrito na caixa de pesquisa não é uma conversa.
             if (el.closest('[contenteditable="true"], input')) continue;
+            // Na pesquisa, só o título de uma conversa: a seção "Mensagens" traz o nome de quem escreveu em grupos.
+            if (naPesquisa && (el.getAttribute("title") == null || abaixoDeMensagens(el))) continue;
             // O título guarda o nome inteiro, inclusive com emoji, que no texto vira imagem.
             const titulo = el.getAttribute("title");
             const igual = normalizar(titulo) === alvo || normalizar(el.textContent) === alvo;
@@ -202,9 +211,13 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
     // Cabeçalho: no topo da área da conversa, à direita da lista.
     let titulo = "";
     let confere = false;
+    // No WhatsApp, só o cabeçalho da conversa (#main header) vale: o nome de quem escreveu uma mensagem de grupo,
+    // perto do topo, não pode passar por cabeçalho (abria o grupo com o nome de uma pessoa no título).
+    const cabecalhoWhatsApp = document.querySelector("#main header");
     for (const { doc, dx, dy } of documentos) {
-        for (const el of doc.querySelectorAll("header *, h1, h2, h3, span, div, a")) {
+        for (const el of cabecalhoWhatsApp ? cabecalhoWhatsApp.querySelectorAll("*") : doc.querySelectorAll("header *, h1, h2, h3, span, div, a")) {
             if (el.children.length > 3) continue;
+            if (el.closest('[role="row"], [data-id], [data-pre-plain-text]')) continue;
             const r = caixaNaPagina(el, dx, dy);
             if (!visivel(r) || r.left < direita || r.top > 170) continue;
             const texto = normalizar(el.getAttribute("title")) || normalizar(el.textContent);

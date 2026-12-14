@@ -547,7 +547,7 @@ async function pesquisarConversa(pagina, nome) {
         // Os resultados chegam aos poucos: procura por até uns 4 segundos.
         for (let i = 0; i < 16; i++) {
             await pausa(250);
-            const ponto = await pagina.avaliar(`${ACHAR_CONVERSA}(${JSON.stringify(nome)}, false)`);
+            const ponto = await pagina.avaliar(`${ACHAR_CONVERSA}(${JSON.stringify(nome)}, false, true)`);
             if (ponto) return ponto;
         }
     }
