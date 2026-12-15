@@ -370,6 +370,28 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
             // Iframe de outra origem: não dá para ler.
         }
     }
+    // Google Chat: as mensagens da conversa aberta, em qualquer documento (a conversa pode ficar num iframe).
+    const gruposDoChat = () => {
+        for (const { doc } of documentos) {
+            const grupos = doc.querySelectorAll("[data-message-multiplat-item-id]");
+            if (grupos.length) return [...grupos];
+        }
+        return [];
+    };
+    // Texto com os emojis (que o Chat desenha como imagem, com alt) e sem os pedaços escondidos.
+    const textoDoChat = (raiz) => {
+        let saida = "";
+        const andar = (no) => {
+            if (no.nodeType === 3) { saida += no.data; return; }
+            if (no.nodeType !== 1) return;
+            if (no.getAttribute("aria-hidden") === "true" || no.getAttribute("data-cd") === "hidden") return;
+            if (no.tagName === "IMG") { saida += no.getAttribute("alt") ?? ""; return; }
+            if (no.tagName === "BR") { saida += "\\n"; return; }
+            for (const filho of no.childNodes) andar(filho);
+        };
+        andar(raiz);
+        return saida;
+    };
     const caixaNaPagina = (el, dx, dy) => {
         const r = el.getBoundingClientRect();
         return { left: r.left + dx, top: r.top + dy, right: r.right + dx, bottom: r.bottom + dy, width: r.width, height: r.height };
@@ -673,6 +695,39 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
                 ...(foto ? { foto } : {}),
                 ...(audio ? { audio } : {}),
             });
+        }
+    } else if (gruposDoChat().length) {
+        // Google Chat: cada mensagem é um grupo (data-message-multiplat-item-id) que aponta, no aria-labelledby, para
+        // as partes dela: quem mandou ("Você" nas minhas), o texto e a hora. A hora exata vem em
+        // data-absolute-timestamp; o nome inteiro de quem mandou, em data-name.
+        const ehHora = (t) => /^[,\\s]*(\\d{1,2}:\\d{2}|\\d+ ?(min|h|d)\\.?|agora|now|ontem|yesterday)?[,\\s]*$/i.test(t);
+        const FORA = /^(adicionar reação|add reaction|editada|edited|responder|reply|encaminhar|forward)$/i;
+        const doisDigitos = (n) => String(n).padStart(2, "0");
+        for (const grupo of gruposDoChat().slice(-limite)) {
+            const doc = grupo.ownerDocument;
+            const partes = (grupo.getAttribute("aria-labelledby") ?? "").split(/\\s+/).filter(Boolean)
+                .map((id) => ({ id, el: doc.getElementById(id) }))
+                .filter(({ el }) => el)
+                .map(({ id, el }) => ({ fim: id.split("/").pop(), texto: limpar(textoDoChat(el)) }));
+            const quem = partes.find((p) => p.fim === "SduuEf")?.texto ?? "";
+            const nome = grupo.querySelector("[data-is-message][data-name]")?.getAttribute("data-name") ?? quem;
+            const minha = /^(você|you)$/i.test(quem);
+            let texto = partes.find((p) => p.fim === "qJTHM")?.texto ?? "";
+            if (ehHora(texto)) texto = "";
+            if (!texto) {
+                texto = partes.filter((p) => p.texto && p.texto !== quem && !ehHora(p.texto) && !FORA.test(p.texto)).map((p) => p.texto).join("\\n");
+            }
+            if (!texto) {
+                const imagem = [...grupo.querySelectorAll("img")].some((img) => img.getBoundingClientRect().width > 60);
+                texto = imagem ? "📷 Imagem" : grupo.querySelector("a[href]") ? "📎 Anexo" : "";
+            }
+            if (!texto) continue;
+            const instante = Number(grupo.querySelector("[data-absolute-timestamp]")?.getAttribute("data-absolute-timestamp"));
+            const data = Number.isFinite(instante) && instante > 0 ? new Date(instante) : null;
+            const quando = data
+                ? doisDigitos(data.getHours()) + ":" + doisDigitos(data.getMinutes()) + ", " + doisDigitos(data.getDate()) + "/" + doisDigitos(data.getMonth() + 1) + "/" + data.getFullYear()
+                : "";
+            mensagens.push({ quando, autor: nome, minha, texto });
         }
     } else {
         // A área da conversa: a maior área rolável à direita da lista, em qualquer documento.

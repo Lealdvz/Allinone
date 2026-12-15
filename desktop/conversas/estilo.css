@@ -154,3 +154,9 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 
 /* Barra do áudio com a posição real */
 .audio-mensagem.com-progresso .barra-audio::after { content: ""; position: absolute; inset: 0; width: var(--progresso, 0%); transform: none; animation: none; background: #00a884; }
+
+/* Ignorar conversa: o sininho cortado, só ao passar o mouse (ou ligado) */
+.ignorar { flex: none; border: 0; padding: 0 2px; background: transparent; font-size: 13px; line-height: 1; visibility: hidden; opacity: 0.45; filter: grayscale(1); }
+.item:hover .ignorar, .item:focus-within .ignorar, .ignorar.ligado, #cabeca .ignorar { visibility: visible; }
+.ignorar:hover, .ignorar.ligado { opacity: 1; filter: none; }
+#cabeca .ignorar { font-size: 17px; padding: 4px 6px; }

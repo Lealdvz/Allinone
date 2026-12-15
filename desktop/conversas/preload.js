@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("tela", {
     abrir: (conta, nome) => ipcRenderer.send("tela-abrir", conta, nome),
     fechar: () => ipcRenderer.send("tela-fechar"),
     alternarImportante: (conta, nome) => ipcRenderer.send("tela-importante", conta, nome),
+    alternarIgnorada: (conta, nome) => ipcRenderer.send("tela-ignorar", conta, nome),
     enviar: (pedido) => ipcRenderer.send("tela-enviar", pedido),
     abrirNaAba: (conta) => ipcRenderer.send("tela-abrir-aba", conta),
     reagir: (conta, ref, emoji) => ipcRenderer.send("tela-reagir", conta, ref, emoji),

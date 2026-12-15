@@ -47,9 +47,9 @@ const arquivoExtras = () => path.join(app.getPath("userData"), "contas-extras.js
 function lerExtras() {
     try {
         const lido = JSON.parse(fs.readFileSync(arquivoExtras(), "utf8"));
-        return { contas: lido?.contas && typeof lido.contas === "object" ? lido.contas : {}, importantes: lido?.importantes };
+        return { contas: lido?.contas && typeof lido.contas === "object" ? lido.contas : {}, importantes: lido?.importantes, ignoradas: lido?.ignoradas };
     } catch {
-        return { contas: {}, importantes: undefined };
+        return { contas: {}, importantes: undefined, ignoradas: undefined };
     }
 }
 
@@ -68,6 +68,7 @@ function lerConfig() {
         const comExtras = (c) =>
             c.uso === undefined && c.numeroMarcado === undefined && c.acessoClaude === undefined ? { ...extras.contas[c.id], ...c } : c;
         if (!Array.isArray(lido.importantes) && Array.isArray(extras.importantes)) lido.importantes = extras.importantes;
+        if (!Array.isArray(lido.ignoradas) && Array.isArray(extras.ignoradas)) lido.ignoradas = extras.ignoradas;
         const contas = Array.isArray(lido.contas)
             ? lido.contas
                   .filter((c) => c && TIPOS[c.tipo] && /^[a-z]+-\d+$/.test(c.id) && typeof c.nome === "string")
@@ -93,6 +94,10 @@ function lerConfig() {
             importantes: Array.isArray(lido.importantes)
                 ? lido.importantes.filter((c) => typeof c === "string" && c.length < 300).slice(0, 300)
                 : [],
+            // Conversas ignoradas na tela única ("conta|nome"): saem da lista e não contam como novas.
+            ignoradas: Array.isArray(lido.ignoradas)
+                ? lido.ignoradas.filter((c) => typeof c === "string" && c.length < 300).slice(0, 300)
+                : [],
             segundosParaVoltar: segundosValidos(lido.segundosParaVoltar) ? lido.segundosParaVoltar : 0,
         };
     } catch {
@@ -104,6 +109,7 @@ function lerConfig() {
             abrirNoMensageiro: false,
             mcp: true,
             importantes: [],
+            ignoradas: [],
             segundosParaVoltar: 0,
         };
     }
@@ -226,7 +232,7 @@ function salvarConfig() {
     const contas = Object.fromEntries(
         config.contas.map(({ id, uso, numeroMarcado, acessoClaude }) => [id, { uso, numeroMarcado, acessoClaude }]),
     );
-    fs.writeFileSync(arquivoExtras(), JSON.stringify({ contas, importantes: config.importantes }, null, 2));
+    fs.writeFileSync(arquivoExtras(), JSON.stringify({ contas, importantes: config.importantes, ignoradas: config.ignoradas }, null, 2));
 }
 
 // ---------- mensagens recebidas (copiadas das notificações) ----------
@@ -1035,6 +1041,21 @@ function guardarListaDaTelaUnica(aba, conversas, inteira) {
     else enviarListaUnificada();
 }
 
+/**
+ * Ignora uma conversa na tela única, ou volta a mostrar: grupo que só traz avisos (merges, robôs) sai da lista, não
+ * conta como nova nem faz piscar a barra de tarefas. Aparece no filtro "Ignoradas", para desfazer.
+ */
+function alternarIgnorada(contaId, nome) {
+    if (!abas.has(contaId)) return;
+    const chave = chaveDaConversa(contaId, nome);
+    config.ignoradas = config.ignoradas.includes(chave)
+        ? config.ignoradas.filter((c) => c !== chave)
+        : [...config.ignoradas, chave].slice(-300);
+    salvarConfig();
+    enviarEstado();
+}
+const ignorada = (contaId, nome) => config.ignoradas.includes(chaveDaConversa(contaId, nome));
+
 /** Marca ou desmarca uma conversa como importante na tela única. */
 function alternarImportante(contaId, nome) {
     if (!abas.has(contaId)) return;
@@ -1063,8 +1084,9 @@ function listaUnificada() {
             vistosNaLista.add(normalizar(c.nome));
             const naoLidas = Math.max(0, c.naoLidas - (vistas.get(chave) ?? 0));
             const importante = config.importantes.includes(chave);
+            const ignorada = config.ignoradas.includes(chave);
             // A lista inteira do serviço, como no WhatsApp: lidas ou não, com o programa aberto ou fechado.
-            itens.push({ ...base, nome: c.nome, previa: c.previa, naoLidas, silenciada: c.silenciada, quando: atividade.get(chave) ?? 0, foto: fotoDe(c.nome), importante });
+            itens.push({ ...base, nome: c.nome, previa: c.previa, naoLidas, silenciada: c.silenciada, quando: atividade.get(chave) ?? 0, foto: fotoDe(c.nome), importante, ignorada });
         }
         // Mensagem que chegou por notificação de conversa que a lista do serviço ainda não mostrou.
         for (let i = daConta.length - 1; i >= 0; i--) {
@@ -1072,13 +1094,15 @@ function listaUnificada() {
             if (m.quando <= agora - UM_DIA || vistosNaLista.has(normalizar(m.titulo))) continue;
             vistosNaLista.add(normalizar(m.titulo));
             const importante = config.importantes.includes(chaveDaConversa(conta.id, m.titulo));
-            itens.push({ ...base, nome: m.titulo, previa: m.corpo, naoLidas: m.lida ? 0 : 1, quando: m.quando, foto: m.icone ?? "", importante });
+            const ignorada = config.ignoradas.includes(chaveDaConversa(conta.id, m.titulo));
+            itens.push({ ...base, nome: m.titulo, previa: m.corpo, naoLidas: m.lida ? 0 : 1, quando: m.quando, foto: m.icone ?? "", importante, ignorada });
         }
     }
     // Como no WhatsApp, pela hora: importantes no topo; depois as conversas com mensagem nova (a silenciada não sobe);
     // depois as demais. Em cada grupo, a novidade mais recente primeiro, de qualquer conta.
-    const nova = (item) => Number(item.naoLidas > 0 && !item.silenciada);
-    return itens.sort((a, b) => Number(b.importante) - Number(a.importante) || nova(b) - nova(a) || b.quando - a.quando);
+    // As ignoradas, no fim (a tela só mostra no filtro "Ignoradas").
+    const nova = (item) => Number(item.naoLidas > 0 && !item.silenciada && !item.ignorada);
+    return itens.sort((a, b) => Number(a.ignorada) - Number(b.ignorada) || Number(b.importante) - Number(a.importante) || nova(b) - nova(a) || b.quando - a.quando);
 }
 
 function enviarListaUnificada() {
@@ -1204,8 +1228,9 @@ async function atualizarConversaAberta() {
 function renomearConversa(contaId, antigo, novo) {
     const de = chaveDaConversa(contaId, antigo);
     const para = chaveDaConversa(contaId, novo);
-    if (config.importantes.includes(de)) {
-        config.importantes = [...new Set(config.importantes.map((c) => (c === de ? para : c)))];
+    for (const lista of ["importantes", "ignoradas"]) {
+        if (!config[lista].includes(de)) continue;
+        config[lista] = [...new Set(config[lista].map((c) => (c === de ? para : c)))];
         salvarConfig();
     }
     for (const mapa of [atividade, abertasAqui, vistas]) {
@@ -1286,7 +1311,7 @@ async function enviarNaTelaUnica({ id, conta, nome, texto, mencoes = [], imagem 
     enviarListaUnificada();
 }
 
-const totalDaTelaUnica = () => listaUnificada().reduce((soma, item) => soma + (item.naoLidas && !item.silenciada ? 1 : 0), 0);
+const totalDaTelaUnica = () => listaUnificada().reduce((soma, item) => soma + (item.naoLidas && !item.silenciada && !item.ignorada ? 1 : 0), 0);
 
 /** Enquanto a tela única está à vista, a conversa aberta e as listas são relidas mais vezes. */
 function vigiarTelaUnica() {
@@ -1464,7 +1489,7 @@ function posicionar() {
     abas.get(config.ativa)?.encaixe?.posicionar(areaFisica());
 }
 
-const naoLidasQueAvisam = () => mensagens.filter((m) => !m.lida && !m.silenciada).length;
+const naoLidasQueAvisam = () => mensagens.filter((m) => !m.lida && !m.silenciada && !ignorada(m.conta, m.titulo)).length;
 
 /**
  * O número sobre o ícone da aba. Vem do título da página; o Google Chat, porém, não põe nele as mensagens diretas
@@ -1474,7 +1499,7 @@ function naoLidasDaAba(aba) {
     if (!aba) return 0;
     const doTitulo = aba.naoLidas ?? 0;
     if (aba.conta.tipo !== "googlechat") return doTitulo;
-    const daLista = (aba.conversas ?? []).reduce((soma, c) => soma + (c.naoLidas > 0 ? c.naoLidas : 0), 0);
+    const daLista = (aba.conversas ?? []).reduce((soma, c) => soma + (c.naoLidas > 0 && !ignorada(aba.conta.id, c.nome) ? c.naoLidas : 0), 0);
     return Math.max(doTitulo, daLista);
 }
 
@@ -1888,6 +1913,9 @@ ipcMain.on("tela-abrir", (evento, conta, nome) => {
     if (!daTela(evento) || !textoValido(conta, 60) || !textoValido(nome, 200)) return;
     if (config.abrirNoMensageiro) void abrirNoMensageiro(conta, nome);
     else abrirNaTelaUnica(conta, nome);
+});
+ipcMain.on("tela-ignorar", (evento, conta, nome) => {
+    if (daTela(evento) && textoValido(conta, 60) && textoValido(nome, 200)) alternarIgnorada(conta, nome);
 });
 ipcMain.on("tela-importante", (evento, conta, nome) => {
     if (daTela(evento) && textoValido(conta, 60) && textoValido(nome, 200)) alternarImportante(conta, nome);

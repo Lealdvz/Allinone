@@ -121,11 +121,30 @@ function estrela(conta, nome, importante) {
     return botao;
 }
 
+/** Ignorar: a conversa (um grupo de avisos, por exemplo) sai da lista e não conta como nova. */
+function ignorar(conta, nome, ignorada) {
+    const botao = criar("button", ignorada ? "ignorar ligado" : "ignorar", "🔕");
+    botao.title = ignorada
+        ? "Ignorada: não aparece na lista nem conta como nova. Clique para voltar a mostrar"
+        : "Ignorar esta conversa (sai da lista e não conta como nova; volta pelo filtro Ignoradas)";
+    botao.setAttribute("aria-label", botao.title);
+    botao.setAttribute("aria-pressed", String(ignorada));
+    botao.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        window.tela.alternarIgnorada(conta, nome);
+    });
+    return botao;
+}
+
 // ---------- lista ----------
 
 function passaNoFiltro(item) {
+    // As ignoradas só aparecem no filtro delas.
+    if (filtro === "ignoradas") {
+        if (!item.ignorada) return false;
+    } else if (item.ignorada) return false;
     if (filtro === "naoLidas" && !item.naoLidas) return false;
-    if (filtro && filtro !== "naoLidas" && item.etiqueta.tipo !== filtro) return false;
+    if (filtro && filtro !== "naoLidas" && filtro !== "ignoradas" && item.etiqueta.tipo !== filtro) return false;
     const procurado = normalizar(busca.value);
     return !procurado || normalizar(item.nome).includes(procurado) || normalizar(item.previa).includes(procurado);
 }
@@ -145,7 +164,12 @@ function desenharLista() {
             if (mesma(item, aberta)) li.classList.add("aberta");
             const meio = criar("div", "meio");
             const linha1 = criar("div", "linha1");
-            linha1.append(criar("span", "nome", item.nome), estrela(item.conta, item.nome, Boolean(item.importante)), criar("span", "hora", horaCurta(item.quando)));
+            linha1.append(
+                criar("span", "nome", item.nome),
+                ignorar(item.conta, item.nome, Boolean(item.ignorada)),
+                estrela(item.conta, item.nome, Boolean(item.importante)),
+                criar("span", "hora", horaCurta(item.quando)),
+            );
             const linha2 = criar("div", "linha2");
             linha2.append(criar("span", "previa", item.previa || " "), etiqueta(item));
             if (item.naoLidas) linha2.append(criar("span", "contador", item.naoLidas > 99 ? "99+" : String(item.naoLidas)));
@@ -242,7 +266,8 @@ function desenharCabeca(dados) {
     abrirAba.title = "Abre a aba do serviço nesta conversa, para ver fotos, áudios e o resto";
     abrirAba.addEventListener("click", () => window.tela.abrirNaAba(dados.conta));
     const importante = Boolean(itens.find((i) => mesma(i, dados))?.importante);
-    cabeca.replaceChildren(foto(dados), meio, estrela(dados.conta, dados.nome, importante), abrirAba);
+    const estaIgnorada = Boolean(itens.find((i) => mesma(i, dados))?.ignorada);
+    cabeca.replaceChildren(foto(dados), meio, ignorar(dados.conta, dados.nome, estaIgnorada), estrela(dados.conta, dados.nome, importante), abrirAba);
 }
 
 /** Texto com os endereços (http, https e www.) virando links. */
