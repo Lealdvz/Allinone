@@ -1858,11 +1858,13 @@ function criarJanela() {
 let esperaParaVoltar;
 
 function voltarParaTelaUnicaSeSaiu() {
-    if (!config.voltarParaTelaUnica || saindo || config.ativa === CONVERSAS || janela.isFocused()) return;
+    if (!config.voltarParaTelaUnica || saindo || janela.isFocused()) return;
     const pid = processoEmPrimeiroPlano();
     if (!pid || pid === process.pid) return;
     if ([...abas.values()].some((aba) => aba.encaixe?.processo?.pid === pid)) return;
-    mostrar(CONVERSAS, { focar: false });
+    if (config.ativa !== CONVERSAS) mostrar(CONVERSAS, { focar: false });
+    // De volta ao começo: sem texto na pesquisa e no filtro "Tudo", a lista mostra todas as conversas.
+    unificada?.webContents.send("ao-comeco");
 }
 
 function criarBandeja() {

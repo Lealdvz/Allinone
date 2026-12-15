@@ -238,6 +238,14 @@ lista.addEventListener("keydown", (evento) => {
     if (evento.key === "ArrowUp") (atual.previousElementSibling ?? atual).focus();
 });
 busca.addEventListener("input", desenharLista);
+// A janela voltou sozinha para cá (tempo das Configurações): pesquisa vazia e filtro "Tudo", com todas as conversas.
+window.tela.aoVoltarAoComeco(() => {
+    busca.value = "";
+    filtro = "";
+    for (const b of filtros.children) b.classList.toggle("ligado", b.dataset.filtro === "");
+    lista.scrollTop = 0;
+    desenharLista();
+});
 filtros.addEventListener("click", (evento) => {
     const botao = evento.target.closest("button[data-filtro]");
     if (!botao) return;
