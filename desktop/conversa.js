@@ -416,6 +416,12 @@ const LER_CONVERSA_ABERTA = `(async (nome, limite) => {
         }
         if (confere) break;
     }
+    // Google Chat na tela inicial (Início): a primeira linha da lista "Hoje" fica no alto, onde fica o cabeçalho da
+    // conversa, e passava por conversa aberta. Ali não há conversa aberta.
+    const naInicioDoChat = documentos.some(({ doc }) => {
+        try { return /\\/home\\b|#chat\\/home/.test(doc.location?.href ?? ""); } catch { return false; }
+    });
+    if (naInicioDoChat) { confere = false; titulo = ""; }
     const mensagens = [];
     const principal = document.querySelector("#main");
     // As mensagens mais novas, como no WhatsApp: a conversa rolada para cima (por alguém ou pelo programa) deixa
