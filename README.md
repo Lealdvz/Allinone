@@ -25,7 +25,7 @@ Meta oferecendo login por passkey. Cancele para entrar com senha.
 Google Chat no navegador padrão do Windows (Chrome ou Edge; se o padrão for outro, o Edge) em modo app e encaixa a janela dele na aba,
 sem barra de título: na tela, fica igual às outras abas. O navegador usa um perfil só do programa, guardado em
 `%APPDATA%\AppMensagens\navegador`, então o login é feito uma vez dentro da aba e não se mistura com o seu
-navegador do dia a dia. As notificações do Chat entram em "Todas", como as dos outros serviços: o programa abre o navegador com um
+navegador do dia a dia. As notificações do Chat são copiadas, como as dos outros serviços: o programa abre o navegador com um
 canal de depuração por pipe (`--remote-debugging-pipe`, sem porta de rede que outro programa alcance), copia
 cada notificação das páginas do Chat e libera as notificações para elas. Os limites:
 - o contador da aba vem do título da página;
@@ -34,18 +34,22 @@ cada notificação das páginas do Chat e libera as notificações para elas. Os
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.
 
-- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.18.0.exe`. O Windows
+- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.20.0.exe`. O Windows
   pode avisar que o editor é desconhecido, porque o instalador não tem assinatura digital.
-- **Conversas (balão, abaixo do ☰):** o WhatsApp (todas as contas) e o Google Chat numa tela só, como se fossem
+- **Tela única (balão, no topo da barra):** o WhatsApp (todas as contas) e o Google Chat numa tela só, como se fossem
   um aplicativo.
-  - **A lista:** a lista inteira de conversas de cada WhatsApp e do Google Chat, como no WhatsApp, inclusive o
-    que chegou com o programa fechado. Ao abrir o programa e a cada 10 minutos, ele rola por trás a lista da aba
-    (até 200 conversas), nunca com a aba na sua frente; a cada poucos segundos, lê o alto da lista.
+  - **A lista:** a lista inteira de conversas de cada WhatsApp, como no WhatsApp, inclusive o que chegou com o
+    programa fechado. Ao abrir o programa e a cada 10 minutos, ele rola por trás a lista da aba (até 200
+    conversas), nunca com a aba na sua frente; a cada poucos segundos, lê o alto da lista. Do Google Chat, as
+    conversas que a lista dele mostra, sem rolar: escondido, o Chat não redesenha a lista depois de rolar.
     Ao lado de cada uma há uma etiqueta de onde ela é: **Empresarial** ou **Particular** (conforme o uso marcado
     na aba do WhatsApp) ou **Google Chat**.
   - **Ler e responder:** clicar abre a conversa ali mesmo, sem trocar de aba. O programa abre a conversa na aba
     do serviço, por trás, lê as mensagens a cada 2 segundos e responde pela mesma conta. Enter envia, e
     Shift+Enter quebra a linha.
+  - **Abrir direto na aba do serviço:** marque **Abrir a conversa na aba do mensageiro** nas configurações (a
+    engrenagem). O clique num contato passa a levar à aba do WhatsApp ou do Google Chat, já naquela conversa, com
+    todos os recursos do serviço. Vem desmarcada.
   - **Tiques:** nas suas mensagens do WhatsApp, o estado vem do próprio WhatsApp: 🕓 enviando, ✓ enviada,
     ✓✓ entregue e ✓✓ azul lida.
   - **Ordem:** pela hora, como no WhatsApp, de qualquer conta. Primeiro as conversas importantes; logo abaixo, as
@@ -71,42 +75,26 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
     porque a aba do WhatsApp fica escondida.
   - **Google Chat:** a leitura é por linhas de texto, sem separar quem escreveu.
   - Os outros serviços não entram nesta tela.
-- **Todas as mensagens (☰):** uma caixa de entrada única. Cada mensagem nova aparece com o selo e a cor
-  do serviço de onde veio (WA, TG, IG, FB, GC), e dá para filtrar por serviço. Clicar numa mensagem do WhatsApp
-  ou do Google Chat abre a conversa na tela Conversas, para responder ali. Nos outros serviços, abre a aba do
-  serviço e a conversa do contato: o programa procura o nome dele na lista de conversas, rolando a lista se
-  precisar, e clica nele. Se o nome não estiver na lista (por exemplo, quando a notificação traz um título
-  diferente do nome da conversa), repete o clique na notificação original, o que só funciona enquanto a página
-  do serviço não recarregou; senão, abre só a aba. A mensagem não lida fica em negrito, com um ponto na cor do serviço, até ser
-  clicada; o número no botão ☰ conta as não lidas, e **Marcar todas como lidas** tira o negrito de todas.
-  Mensagens seguidas da mesma conversa (como os "2 vídeos", "3 vídeos"... do WhatsApp) viram uma linha só, com
-  a mais recente, a quantidade e as anteriores na dica; clicar abre a conversa e marca o grupo inteiro como lido.
-  A caixa é montada a partir das notificações dos serviços e, a cada 20 segundos, conferida com a lista de
-  conversas de cada aba (mesmo escondida):
-  - conversa com não lidas que não está em Todas entra, com a prévia da lista: é o que chegou com o programa
-    fechado, ou sem notificação. Entra uma linha por conversa, não cada mensagem, e sem o histórico antigo;
-  - conversa que o serviço mostra como lida (lida no celular ou na própria aba) deixa de ficar em negrito;
-  - quando o contador do título do serviço cai a zero, todas daquela conta ficam lidas;
-  - a lista é lida pela aparência (nome, hora, prévia e contador de cada linha), então depende do serviço:
-    Discord e Slack, que não mostram hora na lista, ficam só com as notificações. **Leitura das listas…**, no
-    menu do ícone da bandeja, mostra quantas conversas o programa consegue ler em cada serviço;
-  - com a prévia do texto desligada no serviço, aparece só o aviso genérico.
+- **Mensagens recebidas:** o programa copia as notificações dos serviços e, a cada 20 segundos, confere com a
+  lista de conversas de cada aba (mesmo escondida): é o que mostra na Tela única quem avisou e o que chegou com o
+  programa fechado. **Leitura das listas…**, no menu do ícone da bandeja, mostra quantas conversas o programa
+  consegue ler em cada serviço.
 
   A cada mensagem nova, o botão do programa na barra de tarefas pisca até você voltar para a janela (com a
   janela fechada na bandeja não há botão para piscar; fica o aviso do Windows). Conversa silenciada no serviço
-  (o sino cortado na lista do WhatsApp) entra em Todas, mas não faz piscar.
+  (o sino cortado na lista do WhatsApp) não faz piscar.
 
-  Ao sair da janela para outro programa, ela volta sozinha para Todas, e você encontra as mensagens novas ao
-  voltar. Diálogos do próprio programa e os menus do Google Chat não contam como sair. Para desligar, desmarque
-  **Voltar para Todas as mensagens automaticamente** nas configurações (a engrenagem). Ali também se escolhe
+  Ao sair da janela para outro programa, ela volta sozinha para a Tela única, e você encontra as mensagens novas
+  ao voltar. Diálogos do próprio programa e os menus do Google Chat não contam como sair. Para desligar,
+  desmarque **Voltar para a Tela única automaticamente** nas configurações (a engrenagem). Ali também se escolhe
   quantos segundos a janela espera sem foco antes de voltar (0 = na hora, até 3600); voltar à janela antes disso
   cancela.
 
   Para não perder o que chega com o computador ligado, marque **Iniciar com o Windows** no menu do ícone da
   bandeja: o programa abre escondido na bandeja ao entrar no Windows.
 
-  A cópia das últimas 500 mensagens fica em `%APPDATA%\AppMensagens\mensagens.json`. O botão **Limpar**
-  apaga essa cópia, e sair de uma conta ou remover a aba apaga as mensagens daquela conta.
+  A cópia das últimas 500 mensagens fica em `%APPDATA%\AppMensagens\mensagens.json`. Sair de uma conta ou
+  remover a aba apaga as mensagens daquela conta.
 - **Não lidas:** o número aparece em cada aba e no título da janela. Vem do título da página do serviço
   ("(3) WhatsApp"), então só funciona nos serviços que mostram o número no título.
 - **Notificações:** são as do próprio serviço. Clicar numa delas abre a aba dele.
@@ -117,7 +105,7 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
   em **Mover para cima** e **Mover para baixo**. A ordem fica guardada em `contas.json`.
 - **Botão direito numa aba:** renomear, mudar a imagem, mudar a ordem, marcar o uso (empresarial ou
   particular), ligar ou desligar o acesso do Claude, recarregar, sair da conta ou remover a aba.
-  - O nome novo aparece embaixo do botão, na dica e na caixa Todas.
+  - O nome novo aparece embaixo do botão, na dica e na Tela única.
   - A imagem é recortada no centro em quadrado e reduzida para 96 px. Ela fica guardada em
     `%APPDATA%\AppMensagens\contas.json`, e o botão mantém um selo pequeno do serviço no canto (WA, GC…).
 - Links abrem no navegador padrão. O microfone (mensagem de voz) e as notificações são permitidos. A

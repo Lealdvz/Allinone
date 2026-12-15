@@ -39,7 +39,7 @@ const FERRAMENTAS = [
     {
         name: "mensagens_recebidas",
         description:
-            "Mensagens recebidas guardadas na caixa Todas do programa (copiadas das notificações), só das contas liberadas, " +
+            "Mensagens recebidas guardadas pelo programa (copiadas das notificações), só das contas liberadas, " +
             "da mais antiga para a mais nova.",
         inputSchema: {
             type: "object",

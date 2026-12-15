@@ -5,7 +5,7 @@ const { ACHAR_CONVERSA, LER_CONVERSAS, LER_LISTA_INTEIRA, acharComEspera } = req
 
 const BINDING = "__appMensagensCdp";
 
-// Roda dentro das páginas do serviço, antes dos scripts delas: copia cada notificação para a caixa "Todas".
+// Roda dentro das páginas do serviço, antes dos scripts delas: copia cada notificação para as mensagens recebidas.
 // O mesmo que barra/preload-servico.js faz nas abas do Electron, avisando pelo binding do canal.
 // Só nas origens do serviço: as extensões internas do navegador também têm páginas e service workers.
 const copiador = (origens) => `(() => {

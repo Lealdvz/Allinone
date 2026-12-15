@@ -1,7 +1,7 @@
 {
   "name": "appmensagens-desktop",
   "productName": "AppMensagens",
-  "version": "0.18.0",
+  "version": "0.20.0",
   "description": "WhatsApp, Telegram, Instagram, Messenger, Google Chat, Discord, Slack e Teams num programa só, cada um na sua aba.",
   "private": true,
   "main": "main.js",
@@ -23,7 +23,6 @@
       "conversa.js",
       "ponte-mcp.js",
       "barra/**",
-      "caixa/**",
       "conversas/**",
       "dialogo/**",
       "configuracoes/**",

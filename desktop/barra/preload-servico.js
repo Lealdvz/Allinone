@@ -1,4 +1,4 @@
-// Roda nas abas dos serviços. Copia cada notificação para a caixa de entrada "Todas" e avisa o programa
+// Roda nas abas dos serviços. Copia cada notificação para as mensagens recebidas e avisa o programa
 // quando uma notificação é clicada. A página não ganha nenhum outro acesso.
 const { contextBridge, ipcRenderer } = require("electron");
 
@@ -75,5 +75,5 @@ try {
         },
     });
 } catch {
-    // API experimental do Electron: sem ela, as notificações aparecem igual, mas não entram na caixa "Todas".
+    // API experimental do Electron: sem ela, as notificações aparecem igual, mas não entram nas mensagens recebidas.
 }
