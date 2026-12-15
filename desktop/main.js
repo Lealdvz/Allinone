@@ -1152,7 +1152,9 @@ async function abrirNoMensageiro(contaId, nome) {
         });
         marcarComoVista(aba, nome);
         enviarEstado();
-    } catch {
+    } catch (erro) {
+        // O motivo fica no terminal, para achar a causa (sem mensagens: só o estado da página e da pesquisa).
+        console.error(`[abrir no mensageiro] ${contaId}: ${erro?.message ?? erro}`);
         if (!naAba()) return;
         void dialog.showMessageBox(janela, {
             type: "warning",

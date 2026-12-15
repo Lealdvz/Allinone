@@ -37,11 +37,14 @@ const ACHAR_CONVERSA = `(async (nome, rolar = true, naPesquisa = false) => {
     const achar = (raiz = lista ?? document) => {
         const achados = [];
         for (const el of raiz.querySelectorAll("span, div, a, h2, h3, p")) {
-            if (el.children.length > 3) continue;
+            // O título (com o nome inteiro no atributo title) pode ter muitos pedaços: na pesquisa, o WhatsApp pinta
+            // cada palavra que bateu, e cada uma vira um pedaço ("Hospital de Olhos Sudoeste do Paraná" dá 6).
+            if (el.children.length > 3 && el.getAttribute("title") == null) continue;
             // O que está escrito na caixa de pesquisa não é uma conversa.
             if (el.closest('[contenteditable="true"], input')) continue;
-            // Na página inteira, nunca dentro da conversa aberta: lá o nome é de quem escreveu a mensagem.
-            if (raiz === document && el.closest('#main, [data-id], [data-pre-plain-text], [role="row"], [role="main"]')) continue;
+            // Na página inteira, nunca dentro da conversa aberta: lá o nome é de quem escreveu a mensagem. (Linha de
+            // tabela, role="row", não serve de sinal: no WhatsApp, os resultados da pesquisa também são linhas.)
+            if (raiz === document && el.closest('#main, [data-id], [data-pre-plain-text], [role="main"]')) continue;
             // Na pesquisa, só o título de uma conversa: a seção "Mensagens" traz o nome de quem escreveu em grupos.
             if (naPesquisa && (el.getAttribute("title") == null || abaixoDeMensagens(el))) continue;
             // O título guarda o nome inteiro, inclusive com emoji, que no texto vira imagem.
