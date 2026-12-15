@@ -1,7 +1,7 @@
 // Canal de depuração com o navegador encaixado, pelo --remote-debugging-pipe: duas pontas de pipe herdadas
 // pelo processo (3: o navegador lê, 4: o navegador escreve), sem porta de rede que outro programa alcance.
 // Cada mensagem é um JSON terminado por \0.
-const { ACHAR_CONVERSA, LER_CONVERSAS, LER_LISTA_INTEIRA, acharComEspera } = require("./conversa");
+const { ACHAR_CONVERSA, LER_CONVERSAS, LER_LISTA_INTEIRA, LER_NAVEGACAO_GOOGLECHAT, acharComEspera } = require("./conversa");
 
 const BINDING = "__appMensagensCdp";
 
@@ -254,6 +254,10 @@ class CanalCdp {
 
     /** Lê a lista de conversas (veja LER_CONVERSAS) da página que tiver uma; com limite, a lista inteira. */
     async lerConversas(limite) {
+        // A coluna do meio só é a lista na tela Início; dentro de uma conversa, ela é a própria conversa, e as
+        // mensagens viravam "conversas". Fora da Início, vale a coluna da esquerda (o negrito diz mensagem nova).
+        const navegacao = await this.avaliar(LER_NAVEGACAO_GOOGLECHAT).catch(() => null);
+        if (navegacao?.conversas?.length && !navegacao.naInicio) return navegacao;
         const expression = limite ? `${LER_LISTA_INTEIRA}(${Number(limite)})` : LER_CONVERSAS;
         let resposta = null;
         for (const s of this.paginas) {
@@ -263,7 +267,7 @@ class CanalCdp {
             if (valor?.conversas?.length) return valor;
             resposta ??= valor ?? null;
         }
-        return resposta;
+        return navegacao?.conversas?.length ? navegacao : resposta;
     }
 
     /**

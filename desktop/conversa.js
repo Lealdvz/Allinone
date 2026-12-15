@@ -201,6 +201,54 @@ const LER_CONVERSAS = `(() => {
     return { conversas };
 })()`;
 
+// Google Chat: a coluna da esquerda (mensagens diretas e espaços) fica sempre à vista, em qualquer tela do Chat; a
+// lista com hora e prévia (coluna do meio) só existe na tela Início. Na coluna da esquerda, a conversa com mensagem
+// nova vem em negrito. Devolve as conversas dela, com naoLidas 1 (negrito) ou 0, e se a página está na tela Início.
+const LER_NAVEGACAO_GOOGLECHAT = `(() => {
+    if (!innerWidth || !innerHeight) return null;
+    const limpar = (texto) => (texto ?? "").replace(/\\s+/g, " ").trim();
+    const FORA = /^(atalhos|shortcuts|início|inicio|home|menções|mentions|com estrela|starred|mensagens diretas|direct messages|espaços|spaces|apps|aplicativos|mostrar tudo|show all|mostrar menos|show less|novo chat|new chat|chat|meet|pesquisar chat|search chat)$/i;
+    const docs = [document];
+    for (const q of document.querySelectorAll("iframe")) {
+        try { if (q.contentDocument?.body) docs.push(q.contentDocument); } catch { /* outra origem */ }
+    }
+    const vistas = new Set();
+    const conversas = [];
+    for (const doc of docs) {
+        // O título "Mensagens diretas": a coluna da esquerda começa nele; acima ficam os atalhos.
+        const titulo = [...doc.querySelectorAll("span, div, h2, h3")].find((e) => !e.children.length && /^(mensagens diretas|direct messages)$/i.test(limpar(e.textContent)));
+        if (!titulo) continue;
+        const topo = titulo.getBoundingClientRect().top;
+        const coluna = titulo.getBoundingClientRect().left;
+        // A seção "Apps" (Google Drive e outros) não é conversa: a leitura para no título dela.
+        const apps = [...doc.querySelectorAll("span, div, h2, h3")].find((e) => !e.children.length && /^(apps|aplicativos)$/i.test(limpar(e.textContent)) && e.getBoundingClientRect().top > topo);
+        const fim = apps ? apps.getBoundingClientRect().top : innerHeight;
+        const candidatos = [];
+        for (const el of doc.querySelectorAll("span, div, a")) {
+            if (el.children.length) continue;
+            const texto = limpar(el.textContent);
+            if (texto.length < 2 || texto.length > 120 || FORA.test(texto) || /^\\d{1,4}\\+?$/.test(texto)) continue;
+            const r = el.getBoundingClientRect();
+            if (!r.width || !r.height || r.top < topo || r.bottom > Math.min(innerHeight, fim)) continue;
+            if (r.left < coluna - 30 || r.left > coluna + 120 || r.left > innerWidth * 0.35) continue;
+            candidatos.push({ el, texto, esquerda: Math.round(r.left) });
+        }
+        // Os nomes das conversas ficam todos na mesma coluna (depois da foto): vale o alinhamento mais comum, e um
+        // aviso solto ("Pronto, chegou!") fora dele fica de fora.
+        const contagem = new Map();
+        for (const { esquerda } of candidatos) contagem.set(esquerda, (contagem.get(esquerda) ?? 0) + 1);
+        const alinhamento = [...contagem.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+        for (const { el, texto, esquerda } of candidatos) {
+            if (Math.abs(esquerda - alinhamento) > 3 || vistas.has(texto)) continue;
+            vistas.add(texto);
+            const negrito = Number(getComputedStyle(el).fontWeight) >= 600;
+            conversas.push({ nome: texto, previa: "", naoLidas: negrito ? 1 : 0, silenciada: false, hora: "" });
+        }
+        break;
+    }
+    return { conversas, navegacao: true, naInicio: /\\/home\\b|#chat\\/home/.test(location.href), endereco: location.pathname + location.hash };
+})()`;
+
 // Lê a lista inteira, e não só o que cabe na tela: a lista do WhatsApp só desenha as linhas visíveis. Rola a lista
 // do começo ao fim (ou até o limite), juntando o que LER_CONVERSAS acha em cada pedaço, e volta para onde estava.
 // Inclui os iframes da mesma origem (a lista do Google Chat fica num).
@@ -825,4 +873,5 @@ const TOCAR_AUDIO = `(async (marca) => {
 })`;
 
 module.exports = {
+    LER_NAVEGACAO_GOOGLECHAT,
     LISTA_NO_TOPO, LER_LISTA_INTEIRA, MAIS_REACOES, ROLAR_SELETOR, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, PRIMEIRO_RESULTADO, ACHAR_PESQUISA, TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };

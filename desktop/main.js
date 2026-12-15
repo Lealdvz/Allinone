@@ -363,10 +363,27 @@ function sincronizarComLista(aba, leitura) {
 }
 
 /** Com limite, a lista inteira (rolando a lista da aba por trás); sem, só o que a aba mostra agora. */
-const lerLista = (aba, limite) =>
+const lerLista = async (aba, limite) =>
     aba.encaixe
-        ? aba.encaixe.lerConversas(limite)
+        ? juntarNavegacao(aba, await aba.encaixe.lerConversas(limite))
         : aba.view?.webContents.executeJavaScript(limite ? `${LER_LISTA_INTEIRA}(${limite})` : LER_CONVERSAS).catch(() => null);
+
+/**
+ * Google Chat fora da tela Início: só vem a coluna da esquerda, com nome e negrito (mensagem nova), sem prévia nem
+ * hora. Fica o que já se sabia de cada conversa, com a lida ou não lida da coluna; a conversa que a lista ainda não
+ * conhecia entra só se tiver mensagem nova (as antigas, lidas, não sobem). O resto da última leitura fica como está.
+ */
+function juntarNavegacao(aba, leitura) {
+    if (!leitura?.navegacao) return leitura;
+    const conhecidas = new Map((aba.conversas ?? []).map((c) => [normalizar(c.nome), c]));
+    const conversas = [];
+    for (const c of leitura.conversas) {
+        const antes = conhecidas.get(normalizar(c.nome));
+        if (antes) conversas.push({ ...antes, naoLidas: c.naoLidas ? Math.max(antes.naoLidas, 1) : 0 });
+        else if (c.naoLidas) conversas.push(c);
+    }
+    return { conversas };
+}
 
 /**
  * A tela única mostra a lista inteira de cada WhatsApp, inclusive o que chegou com o programa fechado. A leitura de
@@ -870,7 +887,7 @@ function listaDeContasParaClaude() {
             uso: c.uso ?? "não definido",
             numero: aba?.numero ?? null,
             acesso: liberado ? "liberado" : "bloqueado",
-            ...(liberado ? { naoLidas: aba?.naoLidas ?? 0 } : { motivo }),
+            ...(liberado ? { naoLidas: naoLidasDaAba(aba) } : { motivo }),
         };
     });
 }
@@ -1013,7 +1030,9 @@ function guardarListaDaTelaUnica(aba, conversas, inteira) {
         const noAlto = new Set(conversas.map((c) => normalizar(c.nome)));
         aba.conversas = [...conversas, ...aba.conversas.filter((c) => !noAlto.has(normalizar(c.nome)))].slice(0, LIMITE_LISTA_INTEIRA);
     }
-    enviarListaUnificada();
+    // O Google Chat tira o número do ícone da lista (veja naoLidasDaAba): o estado inteiro vai junto.
+    if (aba.conta.tipo === "googlechat") enviarEstado();
+    else enviarListaUnificada();
 }
 
 /** Marca ou desmarca uma conversa como importante na tela única. */
@@ -1447,6 +1466,18 @@ function posicionar() {
 
 const naoLidasQueAvisam = () => mensagens.filter((m) => !m.lida && !m.silenciada).length;
 
+/**
+ * O número sobre o ícone da aba. Vem do título da página; o Google Chat, porém, não põe nele as mensagens diretas
+ * nem os espaços com mensagem nova: ali vale também a lista lida, somando as conversas não lidas.
+ */
+function naoLidasDaAba(aba) {
+    if (!aba) return 0;
+    const doTitulo = aba.naoLidas ?? 0;
+    if (aba.conta.tipo !== "googlechat") return doTitulo;
+    const daLista = (aba.conversas ?? []).reduce((soma, c) => soma + (c.naoLidas > 0 ? c.naoLidas : 0), 0);
+    return Math.max(doTitulo, daLista);
+}
+
 function enviarEstado() {
     // O nome e a imagem da conta vêm por último: são os que a pessoa escolheu, por cima dos do serviço.
     const contas = config.contas.map((c) => ({
@@ -1456,7 +1487,7 @@ function enviarEstado() {
         origens: undefined,
         nomeServico: TIPOS[c.tipo].nome,
         renomeada: !nomePadrao(c),
-        naoLidas: abas.get(c.id)?.naoLidas ?? 0,
+        naoLidas: naoLidasDaAba(abas.get(c.id)),
         numeroMarcado: undefined,
         acessoClaude: acessoDoClaude(c).liberado,
     }));
