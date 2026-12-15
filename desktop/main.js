@@ -239,6 +239,9 @@ function salvarConfig() {
 
 const arquivoMensagens = () => path.join(app.getPath("userData"), "mensagens.json");
 
+/** O texto que a sincronização com a lista põe quando não há prévia: "1 mensagem não lida", "3 mensagens não lidas". */
+const avisoGenerico = (corpo) => /^\d+ mensage(m|ns) não lidas?$/i.test((corpo ?? "").trim());
+
 function lerMensagens() {
     try {
         const lido = JSON.parse(fs.readFileSync(arquivoMensagens(), "utf8"));
@@ -249,6 +252,10 @@ function lerMensagens() {
                   .filter((m) => m && TIPOS[m.tipo])
                   // A 0.12.0 lia o texto escondido do WhatsApp ("5 mensagens não lidas") como nome da conversa.
                   .filter((m) => !/^\d+\s+mensage(m|ns)\s+não\s+lidas?$/i.test(m.titulo ?? ""))
+                  // Google Chat: o aviso genérico ("1 mensagem não lida") só vem da leitura da lista, que volta a criá-lo
+                  // se a conversa seguir com mensagem nova. Os da leitura antiga (que pegava "Google Drive", dos Apps,
+                  // e avisos soltos como conversa) saem aqui.
+                  .filter((m) => !(m.tipo === "googlechat" && !m.ref && avisoGenerico(m.corpo)))
                   .map((m) => ({ ...m, lida: typeof m.lida === "boolean" ? m.lida : m.quando <= vistasAte }))
             : [];
     } catch {
@@ -1092,6 +1099,8 @@ function listaUnificada() {
         for (let i = daConta.length - 1; i >= 0; i--) {
             const m = daConta[i];
             if (m.quando <= agora - UM_DIA || vistosNaLista.has(normalizar(m.titulo))) continue;
+            // Google Chat: o aviso genérico só veio da lista; fora dela, não é conversa (ou já passou).
+            if (conta.tipo === "googlechat" && !m.ref && avisoGenerico(m.corpo)) continue;
             vistosNaLista.add(normalizar(m.titulo));
             const importante = config.importantes.includes(chaveDaConversa(conta.id, m.titulo));
             const ignorada = config.ignoradas.includes(chaveDaConversa(conta.id, m.titulo));
