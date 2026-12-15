@@ -16,6 +16,7 @@ const listaMencoes = document.getElementById("mencoes");
 
 let itens = [];
 let aberta = null; // { conta, nome }
+let abrirNoMensageiro = false; // opção das Configurações: o clique leva à aba do serviço
 let conversa = null; // último conteúdo recebido da conversa aberta
 // Áudio que mandei tocar: id -> { espera (ms), confirmado }. O WhatsApp só diz que está tocando na próxima
 // leitura: até lá (ou até a espera acabar), vale o pedido. Depois, vale o que o WhatsApp mostra: parou, acabou.
@@ -156,8 +157,25 @@ function desenharLista() {
     );
 }
 
+function fecharConversa() {
+    tirarAnexo();
+    escolhidas.clear();
+    guardarRascunho();
+    aberta = null;
+    conversa = null;
+    window.tela.fechar();
+    desenharLista();
+    desenharConversa();
+}
+
 function abrirItem(li) {
     if (!li) return;
+    if (abrirNoMensageiro) {
+        const { conta, nome } = li.dataset;
+        if (aberta) fecharConversa();
+        window.tela.abrir(conta, nome);
+        return;
+    }
     guardarRascunho();
     aberta = { conta: li.dataset.conta, nome: li.dataset.nome };
     conversa = null;
@@ -206,6 +224,7 @@ filtros.addEventListener("click", (evento) => {
 
 window.tela.aoMudarLista((dados) => {
     itens = dados.itens ?? [];
+    abrirNoMensageiro = Boolean(dados.abrirNoMensageiro);
     desenharLista();
     // A estrela do cabeçalho acompanha a da lista.
     if (aberta && !secao.hidden) desenharCabeca(conversa && mesma(conversa, aberta) ? conversa : cabecalhoProvisorio());
@@ -711,16 +730,7 @@ texto.addEventListener("keydown", (evento) => {
 });
 
 document.addEventListener("keydown", (evento) => {
-    if (evento.key === "Escape" && aberta) {
-        tirarAnexo();
-        escolhidas.clear();
-        guardarRascunho();
-        aberta = null;
-        conversa = null;
-        window.tela.fechar();
-        desenharLista();
-        desenharConversa();
-    }
+    if (evento.key === "Escape" && aberta) fecharConversa();
 });
 
 desenharConversa();

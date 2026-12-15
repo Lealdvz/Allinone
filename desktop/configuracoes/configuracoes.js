@@ -24,6 +24,10 @@ segundos.addEventListener("input", () => {
 });
 segundos.addEventListener("blur", () => (segundos.value = String(ultimoValido)));
 
+const abrirNoMensageiro = document.getElementById("abrirNoMensageiro");
+abrirNoMensageiro.checked = parametros.get("abrirNoMensageiro") === "1";
+abrirNoMensageiro.addEventListener("change", () => window.configuracoes.alterar({ abrirNoMensageiro: abrirNoMensageiro.checked }));
+
 const fechar = document.getElementById("fechar");
 fechar.addEventListener("click", () => window.close());
 document.addEventListener("keydown", (evento) => evento.key === "Escape" && window.close());

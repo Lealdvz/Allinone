@@ -79,6 +79,7 @@ function lerConfig() {
             ativa: typeof lido.ativa === "string" ? lido.ativa : null,
             // Antes da 0.19, a volta era para a aba Todas: a escolha feita lá continua valendo.
             voltarParaTelaUnica: (lido.voltarParaTelaUnica ?? lido.voltarParaTodas) !== false,
+            abrirNoMensageiro: lido.abrirNoMensageiro === true,
             mcp: lido.mcp !== false,
             // Conversas marcadas como importantes na tela única ("conta|nome"): ficam sempre no topo.
             importantes: Array.isArray(lido.importantes)
@@ -92,6 +93,7 @@ function lerConfig() {
             contas: iniciais.map(([tipo, t]) => ({ id: `${tipo}-1`, tipo, nome: t.nome })),
             ativa: null,
             voltarParaTelaUnica: true,
+            abrirNoMensageiro: false,
             mcp: true,
             importantes: [],
             segundosParaVoltar: 0,
@@ -987,15 +989,12 @@ function listaUnificada() {
 
 function enviarListaUnificada() {
     if (!unificada || unificada.webContents.isLoading()) return;
-    unificada.webContents.send("lista", { itens: listaUnificada(), aberta });
+    unificada.webContents.send("lista", { itens: listaUnificada(), aberta, abrirNoMensageiro: config.abrirNoMensageiro });
 }
 
-/** A pessoa abriu uma conversa na tela única: abre na aba do serviço, por trás, e mostra aqui. */
-function abrirNaTelaUnica(contaId, nome) {
-    const aba = abas.get(contaId);
-    if (!aba || !daTelaUnica(aba)) return;
-    aberta = { conta: contaId, nome };
-    ultimaConversaEnviada = "";
+/** A pessoa viu a conversa: ela deixa de contar como não lida na tela única. */
+function marcarComoVista(aba, nome) {
+    const contaId = aba.conta.id;
     const chave = chaveDaConversa(contaId, nome);
     abertasAqui.set(chave, Date.now());
     const naLista = aba.conversas?.find((c) => normalizar(c.nome) === normalizar(nome));
@@ -1008,7 +1007,42 @@ function abrirNaTelaUnica(contaId, nome) {
         }
     }
     if (mudou) salvarMensagens();
-    const guardada = conversasLidas.get(chave);
+}
+
+/** Opção "Abrir a conversa na aba do mensageiro": o clique na tela única leva à aba do serviço, já na conversa. */
+async function abrirNoMensageiro(contaId, nome) {
+    const aba = abas.get(contaId);
+    if (!aba || !daTelaUnica(aba)) return;
+    aberta = null;
+    mostrar(contaId);
+    const naAba = () => config.ativa === contaId && abas.get(contaId) === aba;
+    if (!naAba()) return; // sem Chrome nem Edge, o Google Chat abriu no navegador padrão
+    try {
+        await naFila(aba, async () => {
+            const tela = await abrirConversa(aba, nome, 5);
+            // A pesquisa pode ter ficado com o teclado: ele vai para a caixa de mensagem.
+            if (tela.caixa && naAba()) await paginaDa(aba).comEntrada((enviar) => clicar(enviar, tela.caixa)).catch(() => undefined);
+        });
+        marcarComoVista(aba, nome);
+        enviarEstado();
+    } catch {
+        if (!naAba()) return;
+        void dialog.showMessageBox(janela, {
+            type: "warning",
+            message: `Não consegui abrir a conversa "${nome}".`,
+            detail: `Procure por ela na lista da aba "${aba.conta.nome}".`,
+        });
+    }
+}
+
+/** A pessoa abriu uma conversa na tela única: abre na aba do serviço, por trás, e mostra aqui. */
+function abrirNaTelaUnica(contaId, nome) {
+    const aba = abas.get(contaId);
+    if (!aba || !daTelaUnica(aba)) return;
+    aberta = { conta: contaId, nome };
+    ultimaConversaEnviada = "";
+    marcarComoVista(aba, nome);
+    const guardada = conversasLidas.get(chaveDaConversa(contaId, nome));
     unificada.webContents.send("conversa", guardada ?? { ...cabecalhoDa(aba, nome), carregando: true, mensagens: [] });
     enviarEstado();
     void atualizarConversaAberta();
@@ -1524,7 +1558,7 @@ function abrirConfiguracoes() {
         modal: true,
         useContentSize: true,
         width: 470,
-        height: 333,
+        height: 450,
         resizable: false,
         minimizable: false,
         maximizable: false,
@@ -1547,6 +1581,7 @@ function abrirConfiguracoes() {
             versao: require("./package.json").version,
             voltarParaTelaUnica: config.voltarParaTelaUnica ? "1" : "0",
             segundosParaVoltar: String(config.segundosParaVoltar),
+            abrirNoMensageiro: config.abrirNoMensageiro ? "1" : "0",
         },
     });
 }
@@ -1735,14 +1770,18 @@ ipcMain.on("configurar", (evento, opcoes) => {
     if (evento.sender !== janelaConfiguracoes?.webContents || !opcoes) return;
     if (typeof opcoes.voltarParaTelaUnica === "boolean") config.voltarParaTelaUnica = opcoes.voltarParaTelaUnica;
     if (segundosValidos(opcoes.segundosParaVoltar)) config.segundosParaVoltar = opcoes.segundosParaVoltar;
+    if (typeof opcoes.abrirNoMensageiro === "boolean") config.abrirNoMensageiro = opcoes.abrirNoMensageiro;
     salvarConfig();
+    enviarListaUnificada();
 });
 const abaDoRemetente = (evento) => [...abas.values()].find((a) => a.view?.webContents === evento.sender);
 
 const daTela = (evento) => evento.sender === unificada?.webContents;
 const textoValido = (valor, limite) => typeof valor === "string" && valor.trim().length > 0 && valor.length <= limite;
 ipcMain.on("tela-abrir", (evento, conta, nome) => {
-    if (daTela(evento) && textoValido(conta, 60) && textoValido(nome, 200)) abrirNaTelaUnica(conta, nome);
+    if (!daTela(evento) || !textoValido(conta, 60) || !textoValido(nome, 200)) return;
+    if (config.abrirNoMensageiro) void abrirNoMensageiro(conta, nome);
+    else abrirNaTelaUnica(conta, nome);
 });
 ipcMain.on("tela-importante", (evento, conta, nome) => {
     if (daTela(evento) && textoValido(conta, 60) && textoValido(nome, 200)) alternarImportante(conta, nome);
