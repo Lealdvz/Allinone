@@ -34,12 +34,14 @@ const ACHAR_CONVERSA = `(async (nome, rolar = true, naPesquisa = false) => {
         );
         return Boolean(cabeca) && el.getBoundingClientRect().top > cabeca.getBoundingClientRect().top;
     };
-    const achar = () => {
+    const achar = (raiz = lista ?? document) => {
         const achados = [];
-        for (const el of (lista ?? document).querySelectorAll("span, div, a, h2, h3, p")) {
+        for (const el of raiz.querySelectorAll("span, div, a, h2, h3, p")) {
             if (el.children.length > 3) continue;
             // O que está escrito na caixa de pesquisa não é uma conversa.
             if (el.closest('[contenteditable="true"], input')) continue;
+            // Na página inteira, nunca dentro da conversa aberta: lá o nome é de quem escreveu a mensagem.
+            if (raiz === document && el.closest('#main, [data-id], [data-pre-plain-text], [role="row"], [role="main"]')) continue;
             // Na pesquisa, só o título de uma conversa: a seção "Mensagens" traz o nome de quem escreveu em grupos.
             if (naPesquisa && (el.getAttribute("title") == null || abaixoDeMensagens(el))) continue;
             // O título guarda o nome inteiro, inclusive com emoji, que no texto vira imagem.
@@ -69,13 +71,15 @@ const ACHAR_CONVERSA = `(async (nome, rolar = true, naPesquisa = false) => {
             await esperar(300);
             // Ao rolar, a lista redesenha as linhas: o elemento achado pode já ter saído da página (medido, dá 0×0,
             // e o clique caía no alto da lista). Procura de novo.
-            const novo = achar();
+            const novo = achar() ?? (lista ? achar(document) : undefined);
             if (!novo || novo.r.top < 0 || novo.r.bottom > innerHeight || coberto(novo.el, novo.r)) return false;
             r = novo.r;
         }
         return centro(r);
     };
-    let achado = achar();
+    // Na área escolhida e, sem achar, na metade esquerda da página inteira: no Google Chat com uma conversa aberta,
+    // a área rolável escolhida não é a coluna das mensagens diretas e dos espaços.
+    let achado = achar() ?? (lista ? achar(document) : undefined);
     if (achado) return ponto(achado);
     if (!lista || !rolar) return false;
     const inicio = lista.scrollTop;
