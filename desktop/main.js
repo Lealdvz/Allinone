@@ -88,7 +88,11 @@ function lerConfig() {
             ativa: typeof lido.ativa === "string" ? lido.ativa : null,
             // Antes da 0.19, a volta era para a aba Todas: a escolha feita lá continua valendo.
             voltarParaTelaUnica: (lido.voltarParaTelaUnica ?? lido.voltarParaTodas) !== false,
-            abrirNoMensageiro: lido.abrirNoMensageiro === true,
+            // Padrão desde a 0.20: o clique na tela única leva à conversa no mensageiro. Quem tinha a opção gravada
+            // desligada (o programa grava todas as opções, mesmo sem a pessoa mexer) passa a ter ligada uma vez;
+            // depois disso, desligar continua valendo.
+            abrirNoMensageiro: (Number(lido.padroes) || 0) < 1 || lido.abrirNoMensageiro !== false,
+            padroes: 2,
             mcp: lido.mcp !== false,
             // Conversas marcadas como importantes na tela única ("conta|nome"): ficam sempre no topo.
             importantes: Array.isArray(lido.importantes)
@@ -98,7 +102,12 @@ function lerConfig() {
             ignoradas: Array.isArray(lido.ignoradas)
                 ? lido.ignoradas.filter((c) => typeof c === "string" && c.length < 300).slice(0, 300)
                 : [],
-            segundosParaVoltar: segundosValidos(lido.segundosParaVoltar) ? lido.segundosParaVoltar : 0,
+            // Padrão: 30 segundos sem foco para voltar à tela única. Quem tinha o 0 gravado (o antigo padrão) passa a
+            // ter 30 uma vez; depois disso, a escolha da pessoa vale.
+            segundosParaVoltar:
+                (Number(lido.padroes) || 0) < 2 && !lido.segundosParaVoltar
+                    ? 30
+                    : segundosValidos(lido.segundosParaVoltar) ? lido.segundosParaVoltar : 30,
         };
     } catch {
         const iniciais = Object.entries(TIPOS).filter(([, t]) => !t.opcional);
@@ -106,11 +115,12 @@ function lerConfig() {
             contas: iniciais.map(([tipo, t]) => ({ id: `${tipo}-1`, tipo, nome: t.nome })),
             ativa: null,
             voltarParaTelaUnica: true,
-            abrirNoMensageiro: false,
+            abrirNoMensageiro: true,
+            padroes: 2,
             mcp: true,
             importantes: [],
             ignoradas: [],
-            segundosParaVoltar: 0,
+            segundosParaVoltar: 30,
         };
     }
 }

@@ -16,7 +16,7 @@ const listaMencoes = document.getElementById("mencoes");
 
 let itens = [];
 let aberta = null; // { conta, nome }
-let abrirNoMensageiro = false; // opção das Configurações: o clique leva à aba do serviço
+let abrirNoMensageiro = true; // opção das Configurações: o clique leva à aba do serviço
 let conversa = null; // último conteúdo recebido da conversa aberta
 // Áudio que mandei tocar: id -> { espera (ms), confirmado }. O WhatsApp só diz que está tocando na próxima
 // leitura: até lá (ou até a espera acabar), vale o pedido. Depois, vale o que o WhatsApp mostra: parou, acabou.
