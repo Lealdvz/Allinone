@@ -238,6 +238,49 @@ lista.addEventListener("keydown", (evento) => {
     if (evento.key === "ArrowUp") (atual.previousElementSibling ?? atual).focus();
 });
 busca.addEventListener("input", desenharLista);
+
+// ---------- largura da lista ----------
+// A divisória entre a lista e a conversa: arrastar alarga ou estreita a lista; duplo clique volta ao normal. A
+// largura fica guardada para a próxima vez.
+const lado = document.getElementById("lado");
+const divisoria = document.getElementById("divisoria");
+const LARGURA_NORMAL = 380;
+const LARGURA_MINIMA = 300;
+const MINIMO_DA_CONVERSA = 360;
+const larguraValida = (largura) => Math.round(Math.max(LARGURA_MINIMA, Math.min(largura, innerWidth - MINIMO_DA_CONVERSA)));
+function porLargura(largura, guardar = true) {
+    lado.style.width = larguraValida(largura) + "px";
+    divisoria.setAttribute("aria-valuenow", String(larguraValida(largura)));
+    if (guardar) localStorage.setItem("larguraDaLista", String(larguraValida(largura)));
+}
+porLargura(Number(localStorage.getItem("larguraDaLista")) || LARGURA_NORMAL, false);
+divisoria.addEventListener("pointerdown", (evento) => {
+    if (evento.button !== 0) return;
+    evento.preventDefault();
+    divisoria.setPointerCapture(evento.pointerId);
+    document.body.classList.add("arrastando");
+    const inicio = { x: evento.clientX, largura: lado.getBoundingClientRect().width };
+    const mover = (e) => porLargura(inicio.largura + e.clientX - inicio.x, false);
+    const soltar = (e) => {
+        divisoria.removeEventListener("pointermove", mover);
+        document.body.classList.remove("arrastando");
+        porLargura(inicio.largura + e.clientX - inicio.x);
+    };
+    divisoria.addEventListener("pointermove", mover);
+    divisoria.addEventListener("pointerup", soltar, { once: true });
+    divisoria.addEventListener("pointercancel", soltar, { once: true });
+});
+divisoria.addEventListener("dblclick", () => porLargura(LARGURA_NORMAL));
+divisoria.addEventListener("keydown", (evento) => {
+    const passo = evento.shiftKey ? 80 : 20;
+    if (evento.key === "ArrowRight") porLargura(lado.getBoundingClientRect().width + passo);
+    else if (evento.key === "ArrowLeft") porLargura(lado.getBoundingClientRect().width - passo);
+    else if (evento.key === "Home") porLargura(LARGURA_NORMAL);
+    else return;
+    evento.preventDefault();
+});
+// A janela encolheu: a lista não pode tomar o lugar da conversa.
+addEventListener("resize", () => porLargura(Number(localStorage.getItem("larguraDaLista")) || LARGURA_NORMAL, false));
 // A janela voltou sozinha para cá (tempo das Configurações): pesquisa vazia e filtro "Tudo", com todas as conversas.
 window.tela.aoVoltarAoComeco(() => {
     busca.value = "";

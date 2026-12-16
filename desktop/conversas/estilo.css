@@ -17,7 +17,11 @@ body { display: flex; background: var(--fundo); color: var(--texto); font: 14px 
 button { font: inherit; cursor: pointer; }
 
 /* ---------- lista ---------- */
-#lado { width: 380px; min-width: 300px; display: flex; flex-direction: column; background: var(--lado); border-right: 1px solid var(--linha); }
+#lado { width: 380px; min-width: 300px; flex: none; display: flex; flex-direction: column; background: var(--lado); border-right: 1px solid var(--linha); }
+/* Divisória entre a lista e a conversa: arrastar muda a largura da lista */
+#divisoria { flex: none; width: 6px; margin-left: -3px; margin-right: -3px; position: relative; z-index: 2; cursor: col-resize; background: transparent; transition: background 0.15s; }
+#divisoria:hover, #divisoria:focus-visible, body.arrastando #divisoria { background: var(--linha); outline: none; }
+body.arrastando { cursor: col-resize; user-select: none; }
 .cabeca-lista { padding: 14px 14px 8px; }
 h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 #busca { width: 100%; padding: 8px 12px; border: 0; border-radius: 8px; background: var(--fundo); color: var(--texto); font: inherit; outline: none; }
