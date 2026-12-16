@@ -252,6 +252,8 @@ const arquivoMensagens = () => path.join(app.getPath("userData"), "mensagens.jso
 /** O texto que a sincronização com a lista põe quando não há prévia: "1 mensagem não lida", "3 mensagens não lidas". */
 const avisoGenerico = (corpo) => /^\d+ mensage(m|ns) não lidas?$/i.test((corpo ?? "").trim());
 
+const iniciaisDoNome = (texto) => (texto ?? "").trim().split(/\s+/).map((p) => p[0] ?? "").join("").toUpperCase();
+
 function lerMensagens() {
     try {
         const lido = JSON.parse(fs.readFileSync(arquivoMensagens(), "utf8"));
@@ -266,6 +268,9 @@ function lerMensagens() {
                   // se a conversa seguir com mensagem nova. Os da leitura antiga (que pegava "Google Drive", dos Apps,
                   // e avisos soltos como conversa) saem aqui.
                   .filter((m) => !(m.tipo === "googlechat" && !m.ref && avisoGenerico(m.corpo)))
+                  // Até a 0.21.0, a foto ainda sem carregar fazia as iniciais dela ("MD") virarem o nome da conversa,
+                  // e o nome de verdade virar a prévia.
+                  .filter((m) => !(!m.ref && /^\p{Lu}{1,3}$/u.test(m.titulo ?? "") && iniciaisDoNome(m.corpo).startsWith(m.titulo)))
                   .map((m) => ({ ...m, lida: typeof m.lida === "boolean" ? m.lida : m.quando <= vistasAte }))
             : [];
     } catch {

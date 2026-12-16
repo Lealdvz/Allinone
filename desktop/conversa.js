@@ -167,6 +167,9 @@ const LER_CONVERSAS = `(() => {
                 });
                 if (!textos.some((t) => HORA.test(t))) continue;
                 const partes = textos.filter((t) => !HORA.test(t) && !/^\\d{1,4}\\+?$/.test(t));
+                // Foto que ainda não carregou: o WhatsApp mostra as iniciais ("MD" de "Maria DEV CISS") no lugar dela.
+                const iniciais = (t) => t.split(" ").map((p) => p[0] ?? "").join("").toUpperCase();
+                if (partes.length > 1 && /^\\p{Lu}{1,3}$/u.test(partes[0]) && iniciais(partes[1]).startsWith(partes[0])) partes.shift();
                 if (!partes.length) continue;
                 // O nome: o atributo title guarda o nome inteiro, com emoji; no texto, o emoji vira imagem.
                 const titulos = [...linha.querySelectorAll("[title]")].map((e) => limpar(e.getAttribute("title")));
