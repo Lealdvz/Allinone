@@ -48,6 +48,9 @@ const HWND_TOP = 0;
 const WM_CLOSE = 0x0010;
 const SW_HIDE = 0;
 const SW_SHOW = 5;
+// Maior borda e maior barra de título aceitas em volta da página do navegador, em pixels (veja bordasDe).
+const BORDA_MAXIMA = 40;
+const TOPO_MAXIMO = 160;
 
 /** Navegador escolhido como padrão no Windows: "chrome", "edge" ou "" (outro, ou não deu para ler). */
 function navegadorPadrao() {
@@ -112,13 +115,19 @@ function retangulo(janela) {
 /**
  * Quanto a barra de título e as bordas que o navegador desenha ocupam em volta da página.
  * A página fica na janela filha Chrome_RenderWidgetHostHWND; a diferença entre os dois retângulos são as bordas.
+ * A página às vezes não acompanha a mudança de tamanho da janela (tela bloqueada, monitor desligado), e a diferença sai
+ * negativa ou enorme. Essa medida não vale (null): usada, encolhia a janela um pouco a cada conferência, até sumir.
  */
 function bordasDe(janela) {
     const pagina = api().FindWindowExW(janela, 0, "Chrome_RenderWidgetHostHWND", null);
     const fora = retangulo(janela);
     const dentro = pagina && retangulo(pagina);
     if (!fora || !dentro) return null;
-    return { esquerda: dentro[0] - fora[0], topo: dentro[1] - fora[1], direita: fora[2] - dentro[2], baixo: fora[3] - dentro[3] };
+    const bordas = { esquerda: dentro[0] - fora[0], topo: dentro[1] - fora[1], direita: fora[2] - dentro[2], baixo: fora[3] - dentro[3] };
+    const cabe = (valor, maximo) => valor >= 0 && valor <= maximo;
+    const { esquerda, topo, direita, baixo } = bordas;
+    if (!cabe(topo, TOPO_MAXIMO) || ![esquerda, direita, baixo].every((valor) => cabe(valor, BORDA_MAXIMA))) return null;
+    return bordas;
 }
 
 class Encaixe {
