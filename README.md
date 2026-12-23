@@ -34,7 +34,7 @@ cada notificação das páginas do Chat e libera as notificações para elas. Os
 
 Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar Google Chat**.
 
-- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.20.0.exe`. O Windows
+- **Instalar:** gere o instalador (abaixo) e rode `desktop\dist\AppMensagens Setup 0.22.4.exe`. O Windows
   pode avisar que o editor é desconhecido, porque o instalador não tem assinatura digital.
 - **Tela única (balão, no topo da barra):** o WhatsApp (todas as contas) e o Google Chat numa tela só, como se fossem
   um aplicativo.
@@ -43,21 +43,23 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
     conversas), nunca com a aba na sua frente; a cada poucos segundos, lê o alto da lista. Do Google Chat, as
     conversas que a lista dele mostra, sem rolar: escondido, o Chat não redesenha a lista depois de rolar.
     Ao lado de cada uma há uma etiqueta de onde ela é: **Empresarial** ou **Particular** (conforme o uso marcado
-    na aba do WhatsApp) ou **Google Chat**.
-  - **Ler e responder:** clicar abre a conversa ali mesmo, sem trocar de aba. O programa abre a conversa na aba
+    na aba do WhatsApp) ou **Google Chat**. A divisória entre a lista e a conversa se arrasta para mudar a largura
+    da lista; duplo clique volta ao normal.
+  - **Clique num contato:** leva à aba do WhatsApp ou do Google Chat, já naquela conversa, com todos os recursos do
+    serviço. Para abrir a conversa na própria Tela única, desmarque **Abrir a conversa na aba do mensageiro** nas
+    configurações (a engrenagem).
+  - **Ler e responder na Tela única:** com aquela opção desmarcada, clicar abre a conversa ali mesmo. O programa abre a conversa na aba
     do serviço, por trás, lê as mensagens a cada 2 segundos e responde pela mesma conta. Enter envia, e
     Shift+Enter quebra a linha.
-  - **Abrir direto na aba do serviço:** marque **Abrir a conversa na aba do mensageiro** nas configurações (a
-    engrenagem). O clique num contato passa a levar à aba do WhatsApp ou do Google Chat, já naquela conversa, com
-    todos os recursos do serviço. Vem desmarcada.
   - **Tiques:** nas suas mensagens do WhatsApp, o estado vem do próprio WhatsApp: 🕓 enviando, ✓ enviada,
     ✓✓ entregue e ✓✓ azul lida.
-  - **Ordem:** pela hora, como no WhatsApp, de qualquer conta. Primeiro as conversas importantes; logo abaixo, as
-    com mensagem não lida (a silenciada no WhatsApp não sobe); depois as demais. Em cada grupo, a mais recente
-    vem primeiro, e a conversa lida continua no lugar da hora da última mensagem.
+  - **Ordem:** pela data e hora da última mensagem, a mais recente em cima, de qualquer conta, lida ou não. Só as
+    conversas importantes ficam antes.
   - **Importantes:** a estrela (☆), que aparece ao passar o mouse na conversa ou no topo dela, marca a conversa
-    como importante. Ela fica sempre no topo da lista, mesmo sem mensagem nova. Entre as importantes, as com mensagem
-    nova vêm antes. A marcação fica guardada em `contas.json`.
+    como importante. Ela fica sempre no topo da lista, mesmo sem mensagem nova. Entre as importantes, a
+    mais recente vem antes. A marcação fica guardada em `contas.json`.
+  - **Ignorar:** o sino cortado (🔕), ao lado da estrela, tira a conversa da lista. Ela não conta como nova nem faz
+    piscar a barra de tarefas. O filtro **Ignoradas** mostra essas conversas, para desfazer.
   - **Menções:** num grupo, digitar `@` abre a lista das pessoas; escolha com as setas e Enter (ou Tab) ou com o
     mouse. A menção chega de verdade no WhatsApp.
   - **Imagens:** cole uma imagem (Ctrl+V) na caixa de digitar; escreva a legenda, se quiser, e envie.
@@ -68,12 +70,12 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
   - **Pessoas do grupo:** clique no nome de quem escreveu para Conversar com a pessoa (abre a conversa direta ali
     mesmo), Mencionar ou Copiar o número. Quem não está nos seus contatos aparece como no WhatsApp: "~ Nome" e o
     número. Emojis e reações (👍 2) aparecem como no original.
-  - **Filtros e busca:** Tudo, Não lidas, Empresarial, Particular, Google Chat e uma busca por nome.
+  - **Filtros e busca:** Tudo, Não lidas, Empresarial, Particular, Google Chat, Ignoradas e uma busca por nome.
   - **Mídia:** foto, áudio, vídeo e documento aparecem como aviso. **Abrir no app** abre a aba do serviço já
     naquela conversa.
   - **Leitura no celular:** no WhatsApp, ler pela tela única pode não marcar a conversa como lida no celular,
     porque a aba do WhatsApp fica escondida.
-  - **Google Chat:** a leitura é por linhas de texto, sem separar quem escreveu.
+  - **Google Chat:** cada mensagem mostra quem escreveu, a hora e o texto; imagem e anexo aparecem como aviso.
   - Os outros serviços não entram nesta tela.
 - **Mensagens recebidas:** o programa copia as notificações dos serviços e, a cada 20 segundos, confere com a
   lista de conversas de cada aba (mesmo escondida): é o que mostra na Tela única quem avisou e o que chegou com o
@@ -85,9 +87,9 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
   (o sino cortado na lista do WhatsApp) não faz piscar.
 
   Ao sair da janela para outro programa, ela volta sozinha para a Tela única, e você encontra as mensagens novas
-  ao voltar. Diálogos do próprio programa e os menus do Google Chat não contam como sair. Para desligar,
+  ao voltar, com a pesquisa vazia e o filtro em Tudo. Diálogos do próprio programa e os menus do Google Chat não contam como sair. Para desligar,
   desmarque **Voltar para a Tela única automaticamente** nas configurações (a engrenagem). Ali também se escolhe
-  quantos segundos a janela espera sem foco antes de voltar (0 = na hora, até 3600); voltar à janela antes disso
+  quantos segundos a janela espera sem foco antes de voltar (30 de início; 0 = na hora, até 3600); voltar à janela antes disso
   cancela.
 
   Para não perder o que chega com o computador ligado, marque **Iniciar com o Windows** no menu do ícone da
@@ -110,6 +112,22 @@ Em quem já tinha o programa instalado, a aba aparece pelo **＋ → Adicionar G
     `%APPDATA%\AppMensagens\contas.json`, e o botão mantém um selo pequeno do serviço no canto (WA, GC…).
 - Links abrem no navegador padrão. O microfone (mensagem de voz) e as notificações são permitidos. A
   câmera, a localização e o resto ficam bloqueados.
+
+### No Mac
+
+O mesmo programa roda no Mac, com processador Apple ou Intel. As diferenças:
+
+- **Google Chat:** não encaixa na janela. O botão abre o Chat no navegador padrão, e as conversas dele não entram na
+  Tela única.
+- **Dados:** ficam em `~/Library/Application Support/AppMensagens`.
+- **Fechar a janela** deixa o programa no ícone do alto da tela. Clicar no Dock traz a janela de volta.
+
+**Gerar o instalador:** só dá no macOS. No GitHub, abra **Actions → Instalador do Mac → Run workflow**; no fim, baixe
+`instalador-mac` na página da execução. Num Mac, rode `npm run instalador-mac` em `desktop`.
+
+**Instalar:** abra o `.dmg` e arraste o AppMensagens para **Aplicativos**. O programa não tem a assinatura paga da Apple,
+e o Mac bloqueia a primeira abertura. Tente abrir, vá em **Ajustes do Sistema → Privacidade e Segurança** e clique em
+**Abrir Mesmo Assim**.
 
 ### Acesso do Claude (MCP)
 

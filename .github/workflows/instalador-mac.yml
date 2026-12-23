@@ -1,0 +1,60 @@
+# Gera o instalador do Mac (.dmg): só dá para empacotar no macOS. Rodar em Actions > Instalador do Mac > Run workflow.
+name: Instalador do Mac
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run instalador-mac
+
+      - name: Confere a assinatura e os processadores
+        run: |
+          hdiutil attach dist/*.dmg -mountpoint /tmp/dmg -nobrowse
+          cp -R /tmp/dmg/AppMensagens.app /tmp/
+          hdiutil detach /tmp/dmg
+          codesign --verify --deep --strict --verbose=2 /tmp/AppMensagens.app
+          lipo /tmp/AppMensagens.app/Contents/MacOS/AppMensagens -verify_arch arm64 x86_64
+
+      - name: Abre o programa e confere as telas
+        run: |
+          /tmp/AppMensagens.app/Contents/MacOS/AppMensagens --remote-debugging-port=9222 > /tmp/programa.log 2>&1 &
+          programa=$!
+          sleep 40
+          screencapture -x /tmp/tela.png || echo "Sem captura de tela (só informativa)."
+          cat /tmp/programa.log
+          kill -0 $programa
+          curl -sf http://127.0.0.1:9222/json/list > /tmp/telas.json
+          grep '"url"' /tmp/telas.json
+          grep -q 'barra/index.html' /tmp/telas.json
+          grep -q 'conversas/index.html' /tmp/telas.json
+          grep -q 'web.whatsapp.com' /tmp/telas.json
+          kill $programa
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: instalador-mac
+          path: desktop/dist/*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: conferencia
+          path: |
+            /tmp/tela.png
+            /tmp/programa.log
+            /tmp/telas.json

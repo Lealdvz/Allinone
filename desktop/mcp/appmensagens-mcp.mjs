@@ -6,14 +6,16 @@
 // Registrar no Claude Code:
 //   claude mcp add appmensagens --scope user -- node C:\caminho\para\desktop\mcp\appmensagens-mcp.mjs
 //
-// A pasta de dados do programa é %APPDATA%\AppMensagens; outra pode ser dada em APPMENSAGENS_DADOS.
+// A pasta de dados do programa é %APPDATA%\AppMensagens (no Mac, ~/Library/Application Support/AppMensagens); outra pode ser dada em APPMENSAGENS_DADOS.
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const VERSAO = "0.16.0";
 const PROTOCOLOS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const pasta = process.env.APPMENSAGENS_DADOS || join(process.env.APPDATA ?? "", "AppMensagens");
+const dados = process.platform === "darwin" ? join(homedir(), "Library", "Application Support") : (process.env.APPDATA ?? "");
+const pasta = process.env.APPMENSAGENS_DADOS || join(dados, "AppMensagens");
 
 const conta = { type: "string", description: 'Id da conta, como "whatsapp-1" (veja listar_contas).' };
 const conversa = { type: "string", description: "Nome da conversa como aparece na lista do serviço (veja listar_conversas)." };

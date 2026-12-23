@@ -30,7 +30,8 @@ h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
 #filtros button.ligado { background: color-mix(in srgb, var(--verde) 20%, transparent); color: var(--verde); font-weight: 600; }
 #lista { flex: 1; margin: 0; padding: 0; list-style: none; overflow-y: auto; }
 #lista-vazia { padding: 24px; color: var(--discreto); text-align: center; }
-.item { display: flex; gap: 12px; align-items: center; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--linha); }
+/* Fora da vista, a conversa não é desenhada (a foto nem é aberta): a lista passa de 200. */
+.item { display: flex; gap: 12px; align-items: center; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--linha); content-visibility: auto; contain-intrinsic-size: auto 69px; }
 .item:hover { background: var(--hover); }
 .item.aberta { background: var(--sel); }
 .item .meio { flex: 1; min-width: 0; }

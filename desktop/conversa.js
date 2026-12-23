@@ -294,26 +294,35 @@ const LER_LISTA_INTEIRA = `(async (limite) => {
     const juntar = (leitura) => {
         for (const c of leitura?.conversas ?? []) if (c.nome && !juntas.has(c.nome)) juntas.set(c.nome, c);
     };
+    // A pessoa abriu a aba no meio da leitura (PARAR_LEITURA): a lista volta na hora para onde estava e não anda mais.
+    const inicio = lista?.scrollTop;
+    let parou = false;
+    window.__appPararLeitura = () => {
+        parou = true;
+        if (lista) lista.scrollTop = inicio;
+    };
     // Sem quadros desenhados (página escondida ou ainda abrindo), a lista não troca as linhas ao rolar: fica com o
     // que está à vista, e a leitura inteira tenta de novo na próxima vez.
     const desenhando = await new Promise((resolver) => {
         const espera = setTimeout(() => resolver(false), 1000);
         requestAnimationFrame(() => (clearTimeout(espera), resolver(true)));
     });
-    if (!lista || !desenhando) {
+    if (!lista || !desenhando || parou) {
+        delete window.__appPararLeitura;
         juntar(ler());
         return { conversas: [...juntas.values()], inteira: false };
     }
-    const inicio = lista.scrollTop;
     try {
         lista.scrollTop = 0;
         for (let passo = 0; passo < 100 && juntas.size < limite; passo++) {
             await esperar(300); // a lista desenha as conversas da parte nova
+            if (parou) break;
             juntar(ler());
             const antes = lista.scrollTop;
             lista.scrollTop += lista.clientHeight * 0.8;
             if (lista.scrollTop === antes) {
                 await esperar(700); // no fim: a lista pode estar trazendo mais conversas
+                if (parou) break;
                 if (lista.scrollTop + lista.clientHeight >= lista.scrollHeight - 2) {
                     juntar(ler());
                     break;
@@ -321,10 +330,14 @@ const LER_LISTA_INTEIRA = `(async (limite) => {
             }
         }
     } finally {
-        lista.scrollTop = inicio;
+        delete window.__appPararLeitura;
+        if (!parou) lista.scrollTop = inicio;
     }
-    return { conversas: [...juntas.values()].slice(0, limite), inteira: true };
+    return { conversas: [...juntas.values()].slice(0, limite), inteira: !parou };
 })`;
+
+// Interrompe a leitura da lista inteira, se houver uma em andamento na página.
+const PARAR_LEITURA = "void window.__appPararLeitura?.()";
 
 // Leva a lista de conversas ao começo (a rolagem da lista, à esquerda): as conversas recentes só existem na página
 // quando estão à vista, e a lista pode ter ficado rolada lá para baixo (pela pessoa ou pela leitura da lista
@@ -945,4 +958,4 @@ const TOCAR_AUDIO = `(async (marca) => {
 
 module.exports = {
     LER_NAVEGACAO_GOOGLECHAT,
-    LISTA_NO_TOPO, LER_LISTA_INTEIRA, MAIS_REACOES, ROLAR_SELETOR, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, PRIMEIRO_RESULTADO, ACHAR_PESQUISA, TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };
+    LISTA_NO_TOPO, LER_LISTA_INTEIRA, PARAR_LEITURA, MAIS_REACOES, ROLAR_SELETOR, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, PRIMEIRO_RESULTADO, ACHAR_PESQUISA, TOCAR_AUDIO, ACHAR_CONVERSA, LER_CONVERSAS, LER_CONVERSA_ABERTA, acharComEspera, pausa };

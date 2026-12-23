@@ -1,13 +1,14 @@
 {
   "name": "appmensagens-desktop",
   "productName": "AppMensagens",
-  "version": "0.21.2",
+  "version": "0.22.4",
   "description": "WhatsApp, Telegram, Instagram, Messenger, Google Chat, Discord, Slack e Teams num programa só, cada um na sua aba.",
   "private": true,
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "instalador": "electron-builder --win nsis"
+    "instalador": "electron-builder --win nsis",
+    "instalador-mac": "electron-builder --mac dmg --universal -c.npmRebuild=false --publish never"
   },
   "build": {
     "appId": "com.appmensagens.desktop",
@@ -33,6 +34,22 @@
     ],
     "win": {
       "icon": "icone.png"
+    },
+    "mac": {
+      "icon": "icone-mac.png",
+      "category": "public.app-category.social-networking",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "files": [
+        "!node_modules/koffi/**",
+        "!node_modules/@koromix/**"
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "O AppMensagens usa o microfone para gravar mensagens de voz."
+      }
+    },
+    "dmg": {
+      "title": "AppMensagens"
     },
     "nsis": {
       "oneClick": false,

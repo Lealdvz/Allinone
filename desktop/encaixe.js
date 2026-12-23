@@ -160,6 +160,7 @@ class Encaixe {
 
     iniciar() {
         if (this.processo) return;
+        if (process.platform !== "win32") return this.opcoes.aoFalhar("Neste sistema, o Google Chat abre no navegador padrão, fora do programa.");
         const executavel = navegadorDoSistema();
         if (!executavel) return this.opcoes.aoFalhar("Não achei o Google Chrome nem o Microsoft Edge neste computador.");
         // Perfil próprio: o login fica com o programa, e o processo aberto é o dono da janela que vamos encaixar.

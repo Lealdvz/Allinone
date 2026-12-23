@@ -2,7 +2,7 @@ const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, Tray, clipboard, 
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { ACHAR_CONVERSA, ACHAR_PESQUISA, PRIMEIRO_RESULTADO, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, MAIS_REACOES, ROLAR_SELETOR, TOCAR_AUDIO, LER_CONVERSAS, LER_LISTA_INTEIRA, LISTA_NO_TOPO, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
+const { ACHAR_CONVERSA, ACHAR_PESQUISA, PRIMEIRO_RESULTADO, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, MAIS_REACOES, ROLAR_SELETOR, TOCAR_AUDIO, LER_CONVERSAS, LER_LISTA_INTEIRA, PARAR_LEITURA, LISTA_NO_TOPO, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
 const { Encaixe, processoEmPrimeiroPlano } = require("./encaixe");
 const { PonteMcp } = require("./ponte-mcp");
 const { TIPOS, naoLidasDoTitulo } = require("./servicos");
@@ -11,8 +11,12 @@ const LARGURA_BARRA = 72;
 const ICONE = path.join(__dirname, "icone.png");
 const MAXIMO_MENSAGENS = 500;
 const ARGUMENTO_OCULTO = "--oculto";
+const NO_MAC = process.platform === "darwin";
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// Já aberto: o outro traz a janela dele, e este sai sem criar nada. Com app.quit(), este ainda chegava a abrir
+// outra janela e a gravar por cima dos dados do primeiro.
+const primeiraInstancia = app.requestSingleInstanceLock();
+if (!primeiraInstancia) app.exit(0);
 
 // No Windows, o Chromium para de desenhar a janela que acha estar coberta (pelo navegador, pela janela encaixada do
 // Google Chat): as páginas dos serviços paravam no meio, a janela ficava em branco, a lista vinha vazia e os cliques
@@ -21,6 +25,9 @@ app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+// Teto, em MB, das imagens já abertas guardadas na placa de vídeo: sem ele, as abas dos serviços, sempre vivas,
+// acumulavam centenas de MB. Passando disso, a imagem é aberta de novo quando reaparece.
+app.commandLine.appendSwitch("force-gpu-mem-discardable-limit-mb", "64");
 
 /** @type {BaseWindow} */
 let janela;
@@ -354,9 +361,10 @@ function sincronizarComLista(aba, leitura) {
     guardarListaDaTelaUnica(aba, conversas, leitura.inteira === true);
     const limite = Date.now() - CARENCIA;
     let mudou = false;
+    const porConversa = Map.groupBy(mensagens.filter((m) => m.conta === aba.conta.id), (m) => normalizar(m.titulo));
     for (const { nome, previa, naoLidas, silenciada } of conversas) {
         if (!nome) continue;
-        const daConversa = mensagens.filter((m) => m.conta === aba.conta.id && normalizar(m.titulo) === normalizar(nome));
+        const daConversa = porConversa.get(normalizar(nome)) ?? [];
         if (!naoLidas) {
             for (const m of daConversa) {
                 if (!m.lida && m.quando < limite) {
@@ -368,7 +376,7 @@ function sincronizarComLista(aba, leitura) {
         }
         // Já está nas recebidas: como não lida, ou com a mesma mensagem (que a pessoa marcou como lida aqui).
         if (daConversa.some((m) => !m.lida || mesmoTexto(m.corpo, previa))) continue;
-        mensagens.push({
+        const nova = {
             id: randomUUID(),
             conta: aba.conta.id,
             tipo: aba.conta.tipo,
@@ -381,7 +389,9 @@ function sincronizarComLista(aba, leitura) {
             lida: false,
             // Conversa silenciada no serviço entra nas recebidas, mas não faz piscar a barra de tarefas.
             ...(silenciada ? { silenciada: true } : {}),
-        });
+        };
+        mensagens.push(nova);
+        porConversa.set(normalizar(nome), [...daConversa, nova]);
         mudou = true;
     }
     if (!mudou) return;
@@ -407,7 +417,8 @@ function juntarNavegacao(aba, leitura) {
     const conversas = [];
     for (const c of leitura.conversas) {
         const antes = conhecidas.get(normalizar(c.nome));
-        if (antes) conversas.push({ ...antes, naoLidas: c.naoLidas ? Math.max(antes.naoLidas, 1) : 0 });
+        // Sem a hora de antes: ela é da mensagem anterior, e a coluna não mostra a da nova.
+        if (antes) conversas.push({ ...antes, hora: "", naoLidas: c.naoLidas ? Math.max(antes.naoLidas, 1) : 0 });
         else if (c.naoLidas) conversas.push(c);
     }
     return { conversas };
@@ -423,8 +434,16 @@ const LIMITE_LISTA_INTEIRA = 200;
 const INTERVALO_LISTA_INTEIRA = 10 * 60_000;
 function hojeLeListaInteira(aba) {
     if (!daTelaUnica(aba) || aba.encaixe || (aba.listaInteiraEm && Date.now() - aba.listaInteiraEm < INTERVALO_LISTA_INTEIRA)) return false;
-    const naFrente = config.ativa === aba.conta.id && janela?.isVisible() && !janela.isMinimized();
-    return !naFrente;
+    return !naFrente(aba);
+}
+
+/** A aba está à vista da pessoa: nada pode rolar a lista dela. */
+const naFrente = (aba) => config.ativa === aba.conta.id && janela?.isVisible() && !janela.isMinimized();
+
+/** A aba acabou de aparecer: a leitura que estiver rolando a lista dela para, e recomeça quando a aba sair da frente. */
+function pararLeituraNaFrente() {
+    const aba = abas.get(config.ativa);
+    if (aba?.view && naFrente(aba)) void aba.view.webContents.executeJavaScript(PARAR_LEITURA).catch(() => undefined);
 }
 
 /** @param {(aba: object) => boolean} [filtro] só as abas que passarem (a tela única lê as dela mais vezes). */
@@ -435,11 +454,11 @@ function lerListas(filtro = () => true) {
         // Uma leitura por vez em cada aba, e nunca no meio de um clique da tela única ou do Claude.
         if (aba.lendoLista) continue;
         aba.lendoLista = true;
-        const inteira = hojeLeListaInteira(aba);
-        // Com a pessoa olhando a aba, a lista fica como ela deixou; senão, sem pesquisa e no começo, para ler certo.
-        const naFrente = config.ativa === aba.conta.id && janela?.isVisible() && !janela.isMinimized();
+        let inteira = false;
         void naFila(aba, async () => {
-            if (!naFrente) await prepararLista(aba);
+            // Com a pessoa olhando a aba, a lista fica como ela deixou; senão, sem pesquisa e no começo, para ler certo.
+            if (!naFrente(aba)) await prepararLista(aba);
+            inteira = hojeLeListaInteira(aba); // só agora: na espera da fila, a aba pode ter ido para a frente
             return lerLista(aba, inteira ? LIMITE_LISTA_INTEIRA : 0);
         })
             .then((resultado) => {
@@ -571,11 +590,13 @@ const CLICAR_PELA_PAGINA = `((x, y) => {
 const lerConversaAberta = (pagina, nome, limite) =>
     pagina.avaliar(`${LER_CONVERSA_ABERTA}(${JSON.stringify(nome)}, ${limite})`);
 
+const TECLA_DE_COMANDO = NO_MAC ? 4 : 2; // modificador do protocolo: Command no Mac, Ctrl no Windows
+
 /** Ctrl+A e Backspace na caixa com o foco: apaga o que está escrito nela. */
 async function apagarTudo(enviar) {
     // Ctrl+A pelo protocolo só seleciona com o comando junto (sem ele, a tecla chega mas não seleciona nada).
-    await enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2, commands: ["selectAll"] });
-    await enviar("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 });
+    await enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: TECLA_DE_COMANDO, commands: ["selectAll"] });
+    await enviar("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: TECLA_DE_COMANDO });
     await enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
     await enviar("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
 }
@@ -1010,26 +1031,69 @@ function etiquetaDa(conta) {
     return { texto: conta.nome, tipo: "sem-uso" };
 }
 
+const DIAS = [["dom", "sun"], ["seg", "mon"], ["ter", "tue"], ["qua", "wed"], ["qui", "thu"], ["sex", "fri"], ["sáb", "sab", "sat"]];
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 /**
- * A hora que a lista do serviço mostra ("10:46", "Ontem", "sexta-feira", "12/12/2026") em milissegundos. A posição
- * na lista desempata as do mesmo dia: a lista já vem da mais recente para a mais antiga.
+ * O período que cabe na hora que a lista do serviço mostra: "10:46" é aquele minuto; "Ontem", "sexta-feira",
+ * "12/12/2026" e "12 de dez." são o dia inteiro. Devolve [começo, fim] em milissegundos, ou null.
  */
-function horaDaLista(texto, posicao) {
+function periodoDaLista(texto) {
     const t = (texto ?? "").trim().toLocaleLowerCase();
-    const dia = new Date();
-    dia.setHours(23, 59, 0, 0);
-    let achado = /^(\d{1,2}):(\d{2})/.exec(t);
-    if (achado) return new Date().setHours(Number(achado[1]), Number(achado[2]), 0, 0) - posicao;
-    if (/^(ontem|yesterday)$/.test(t)) return dia.getTime() - UM_DIA - posicao * 1000;
-    if (/^anteontem$/.test(t)) return dia.getTime() - 2 * UM_DIA - posicao * 1000;
-    const semana = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"].findIndex((d) => t.startsWith(d) || (d === "sáb" && t.startsWith("sab")));
-    if (semana >= 0) return dia.getTime() - (((dia.getDay() - semana + 7) % 7) || 7) * UM_DIA - posicao * 1000;
+    const agora = Date.now();
+    const hoje = new Date(agora);
+    const dia = (ano, mes, d) => [new Date(ano, mes, d).getTime(), new Date(ano, mes, d + 1).getTime() - 1];
+    const diasAtras = (n) => dia(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - n);
+    // Sem o ano, a data que ainda não chegou é do ano passado.
+    const semAno = (mes, d) => {
+        const periodo = dia(hoje.getFullYear(), mes, d);
+        return periodo[0] > agora ? dia(hoje.getFullYear() - 1, mes, d) : periodo;
+    };
+    let achado = /^(\d{1,2}):(\d{2})(?: ?([ap])\.? ?m)?/.exec(t);
+    if (achado) {
+        const hora = achado[3] ? (Number(achado[1]) % 12) + (achado[3] === "p" ? 12 : 0) : Number(achado[1]);
+        let minuto = new Date(agora).setHours(hora, Number(achado[2]), 0, 0);
+        // Logo depois da meia-noite, a lista ainda mostra a hora de ontem ("23:58").
+        if (minuto > agora + 5 * 60_000) minuto -= UM_DIA;
+        return [minuto, minuto + 59_999];
+    }
+    if (/^(agora|now)$/.test(t)) return [agora - 60_000, agora];
+    if (/^(hoje|today)$/.test(t)) return diasAtras(0);
+    if (/^(ontem|yesterday)$/.test(t)) return diasAtras(1);
+    if (t === "anteontem") return diasAtras(2);
+    achado = /^(\d+) ?(min|m|h|d|sem|w)\.?$/.exec(t);
+    if (achado) {
+        const unidade = { min: 60_000, m: 60_000, h: 60 * 60_000, d: UM_DIA, sem: 7 * UM_DIA, w: 7 * UM_DIA }[achado[2]];
+        const fim = agora - Number(achado[1]) * unidade;
+        return [fim - unidade, fim];
+    }
     achado = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/.exec(t);
     if (achado) {
-        const ano = achado[3] ? (achado[3].length === 2 ? 2000 + Number(achado[3]) : Number(achado[3])) : dia.getFullYear();
-        return new Date(ano, Number(achado[2]) - 1, Number(achado[1]), 23, 59).getTime() - posicao * 1000;
+        const [d, mes] = [Number(achado[1]), Number(achado[2]) - 1];
+        return achado[3] ? dia(achado[3].length === 2 ? 2000 + Number(achado[3]) : Number(achado[3]), mes, d) : semAno(mes, d);
     }
+    achado = /^(\d{1,2}) de (\p{L}{3})/u.exec(t);
+    if (achado && MESES.includes(achado[2])) return semAno(MESES.indexOf(achado[2]), Number(achado[1]));
+    const semana = DIAS.findIndex((nomes) => nomes.some((n) => t.startsWith(n)));
+    if (semana >= 0) return diasAtras((hoje.getDay() - semana + 7) % 7 || 7);
     return null;
+}
+
+/**
+ * Quando foi a última mensagem da conversa. Manda a hora que o serviço mostra; o que o programa já sabia (o instante
+ * da notificação, por exemplo) só fica se couber nela, porque desempata dentro do mesmo minuto ou dia. Sem isso, a
+ * posição na lista desempata: ela já vem da mais recente para a mais antiga.
+ */
+function quandoFoi(hora, posicao, { antes, mudou, primeira }) {
+    const agora = Date.now();
+    const periodo = periodoDaLista(hora);
+    if (!periodo) {
+        if (antes === undefined) return primeira ? agora - posicao * 60_000 : agora;
+        return mudou ? agora : antes;
+    }
+    const cabe = (quando) => quando >= periodo[0] - 60_000 && quando <= periodo[1] + 60_000; // relógios um pouco diferentes
+    if (mudou && cabe(agora)) return agora;
+    if (antes !== undefined && cabe(antes)) return antes;
+    return Math.min(periodo[1], agora) - posicao;
 }
 
 /**
@@ -1039,17 +1103,13 @@ function horaDaLista(texto, posicao) {
 function guardarListaDaTelaUnica(aba, conversas, inteira) {
     if (!daTelaUnica(aba)) return;
     const antes = new Map((aba.conversas ?? []).map((c) => [normalizar(c.nome), c]));
-    const agora = Date.now();
     conversas.forEach((c, posicao) => {
         if (!c.nome) return;
         const chave = chaveDaConversa(aba.conta.id, c.nome);
         const anterior = antes.get(normalizar(c.nome));
-        // Vista pela primeira vez: vale a hora que a lista mostra. Se não der para ler a hora, a posição na lista;
-        // e uma conversa que aparece no alto depois da primeira leitura acabou de chegar.
-        if (!atividade.has(chave)) {
-            const primeira = !aba.conversas || inteira;
-            atividade.set(chave, (primeira && horaDaLista(c.hora, posicao)) || (primeira ? agora - posicao * 60_000 : agora));
-        } else if (anterior && (c.naoLidas > anterior.naoLidas || (c.previa && c.previa !== anterior.previa))) atividade.set(chave, agora);
+        const primeira = !aba.conversas || inteira;
+        const mudou = anterior ? c.naoLidas > anterior.naoLidas || Boolean(c.previa && c.previa !== anterior.previa) : !primeira;
+        atividade.set(chave, quandoFoi(c.hora, posicao, { antes: atividade.get(chave), mudou, primeira }));
         // Lida no celular ou na própria aba: o desconto de "vista aqui" não vale mais.
         if (!c.naoLidas) vistas.delete(chave);
     });
@@ -1098,7 +1158,8 @@ function listaUnificada() {
         const etiqueta = etiquetaDa(conta);
         const base = { conta: conta.id, nomeConta: conta.nome, etiqueta, cor: TIPOS[conta.tipo].cor, sigla: TIPOS[conta.tipo].sigla };
         const daConta = mensagens.filter((m) => m.conta === conta.id && m.titulo);
-        const fotoDe = (nome) => daConta.findLast((m) => m.icone && normalizar(m.titulo) === normalizar(nome))?.icone ?? "";
+        const fotos = new Map(daConta.filter((m) => m.icone).map((m) => [normalizar(m.titulo), m.icone])); // fica a mais recente
+        const fotoDe = (nome) => fotos.get(normalizar(nome)) ?? "";
         const vistosNaLista = new Set();
         for (const c of aba.conversas ?? []) {
             if (!c.nome) continue;
@@ -1122,16 +1183,23 @@ function listaUnificada() {
             itens.push({ ...base, nome: m.titulo, previa: m.corpo, naoLidas: m.lida ? 0 : 1, quando: m.quando, foto: m.icone ?? "", importante, ignorada });
         }
     }
-    // Como no WhatsApp, pela hora: importantes no topo; depois as conversas com mensagem nova (a silenciada não sobe);
-    // depois as demais. Em cada grupo, a novidade mais recente primeiro, de qualquer conta.
-    // As ignoradas, no fim (a tela só mostra no filtro "Ignoradas").
-    const nova = (item) => Number(item.naoLidas > 0 && !item.silenciada && !item.ignorada);
-    return itens.sort((a, b) => Number(a.ignorada) - Number(b.ignorada) || Number(b.importante) - Number(a.importante) || nova(b) - nova(a) || b.quando - a.quando);
+    // Pela data e hora, a mais recente em cima, de qualquer conta, lida ou não. Só as importantes (estrela) ficam
+    // antes; as ignoradas, no fim (a tela só mostra no filtro "Ignoradas").
+    return itens.sort((a, b) => Number(a.ignorada) - Number(b.ignorada) || Number(b.importante) - Number(a.importante) || b.quando - a.quando);
 }
 
+/**
+ * Só com a tela única à frente e com alguma mudança: cada envio remonta a lista inteira, com as fotos, e as leituras
+ * de poucos em poucos segundos quase nunca trazem novidade. Ao voltar para ela, mostrar() envia o que mudou.
+ */
+let ultimaListaEnviada = "";
 function enviarListaUnificada() {
-    if (!unificada || unificada.webContents.isLoading()) return;
-    unificada.webContents.send("lista", { itens: listaUnificada(), aberta, abrirNoMensageiro: config.abrirNoMensageiro });
+    if (!unificada || unificada.webContents.isLoading() || config.ativa !== CONVERSAS) return;
+    const dados = { itens: listaUnificada(), aberta, abrirNoMensageiro: config.abrirNoMensageiro };
+    const texto = JSON.stringify(dados);
+    if (texto === ultimaListaEnviada) return;
+    ultimaListaEnviada = texto;
+    unificada.webContents.send("lista", dados);
 }
 
 /** A pessoa viu a conversa: ela deixa de contar como não lida na tela única. */
@@ -1457,8 +1525,51 @@ function criarAba(conta) {
     };
     wc.once("did-finish-load", () => setTimeout(aquecida, 3000));
     setTimeout(aquecida, 30_000);
-    void wc.loadURL(TIPOS[conta.tipo].url);
     abas.set(conta.id, aba);
+    carregarServico(aba);
+}
+
+const ESPERA_CARGA = 60_000;
+const ESPERA_NOVA_TENTATIVA = 10_000;
+const CARGA_INTERROMPIDA = -3; // ERR_ABORTED: outra navegação tomou o lugar, não é falha
+
+/**
+ * Abre a página do serviço e tenta de novo se ela falhar ou não começar a chegar: logo depois de o computador voltar
+ * da suspensão, a rede ainda não está de pé, e a aba ficava vazia até a pessoa recarregar.
+ */
+function carregarServico(aba) {
+    const wc = aba.view.webContents;
+    let espera;
+    let repetida = false;
+    const agendar = (funcao, ms) => {
+        clearTimeout(espera);
+        espera = setTimeout(() => !wc.isDestroyed() && funcao(), ms);
+    };
+    const tentar = () => {
+        agendar(() => {
+            repetida = true;
+            wc.stop();
+            tentar();
+        }, ESPERA_CARGA);
+        wc.loadURL(TIPOS[aba.conta.tipo].url).catch(() => {}); // a falha chega em did-fail-load
+    };
+    // Só a página que chegou de verdade: a de erro do navegador não passa por aqui.
+    wc.on("did-navigate", () => {
+        clearTimeout(espera);
+        if (!repetida) return;
+        repetida = false;
+        // A aba foi desenhada ainda vazia: precisa aparecer de novo para o serviço montar a lista.
+        wc.once("did-finish-load", () => {
+            aba.desenhada = false;
+            setTimeout(() => acordar(aba), 3000);
+        });
+    });
+    wc.on("did-fail-load", (_evento, codigo, _descricao, _url, principal) => {
+        if (!principal || codigo === CARGA_INTERROMPIDA) return;
+        repetida = true;
+        agendar(tentar, ESPERA_NOVA_TENTATIVA);
+    });
+    tentar();
 }
 
 /**
@@ -1498,6 +1609,7 @@ function mostrar(id, { focar = true } = {}) {
     posicionar();
     if (destino?.encaixe && !painel) destino.encaixe.mostrar(areaFisica());
     if (focar) (painel ?? destino.view)?.webContents.focus();
+    pararLeituraNaFrente();
     salvarConfig();
     enviarEstado();
     if (id === CONVERSAS) {
@@ -1508,6 +1620,8 @@ function mostrar(id, { focar = true } = {}) {
 
 function posicionar() {
     const { width, height } = janela.getContentBounds();
+    // Minimizada, a janela informa 0×0: as áreas zeradas ficavam assim ao restaurar, e a janela aparecia em branco.
+    if (!width || !height) return;
     const conteudo = { x: LARGURA_BARRA, y: 0, width: Math.max(0, width - LARGURA_BARRA), height };
     barra.setBounds({ x: 0, y: 0, width: LARGURA_BARRA, height });
     unificada.setBounds(conteudo);
@@ -1694,7 +1808,7 @@ function abrirRenomear(id) {
         autoHideMenuBar: true,
         webPreferences: { preload: path.join(__dirname, "dialogo", "preload.js"), contextIsolation: true, sandbox: true },
     });
-    dialogoRenomear.setMenu(null);
+    dialogoRenomear.setMenu?.(null); // não existe no Mac
     dialogoRenomear.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     dialogoRenomear.webContents.on("will-navigate", (evento) => evento.preventDefault());
     dialogoRenomear.once("ready-to-show", () => dialogoRenomear?.show());
@@ -1725,7 +1839,7 @@ function abrirConfiguracoes() {
         autoHideMenuBar: true,
         webPreferences: { preload: path.join(__dirname, "configuracoes", "preload.js"), contextIsolation: true, sandbox: true },
     });
-    janelaConfiguracoes.setMenu(null);
+    janelaConfiguracoes.setMenu?.(null); // não existe no Mac
     janelaConfiguracoes.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     janelaConfiguracoes.webContents.on("will-navigate", (evento) => evento.preventDefault());
     janelaConfiguracoes.once("ready-to-show", () => janelaConfiguracoes?.show());
@@ -1797,7 +1911,8 @@ function mostrarJanela() {
 }
 
 function criarJanela() {
-    // Aberto pelo Windows ao entrar (--oculto), começa só na bandeja.
+    // Aberto pelo sistema ao entrar (--oculto no Windows; o Mac não passa argumentos), começa só na bandeja.
+    const oculto = NO_MAC ? app.getLoginItemSettings().wasOpenedAtLogin : process.argv.includes(ARGUMENTO_OCULTO);
     janela = new BaseWindow({
         width: 1280,
         height: 820,
@@ -1805,12 +1920,17 @@ function criarJanela() {
         minHeight: 480,
         title: "AppMensagens",
         icon: ICONE,
-        show: !process.argv.includes(ARGUMENTO_OCULTO),
+        show: !oculto,
     });
     janela.setMenu?.(null);
     // Janela que estava na bandeja e reapareceu: acorda as abas que ficam por baixo da tela única.
-    janela.on("show", () => setTimeout(() => abas.forEach(acordar), 300));
-    janela.on("restore", () => setTimeout(() => abas.forEach(acordar), 300));
+    for (const evento of ["show", "restore"]) {
+        janela.on(evento, () => {
+            posicionar(); // a aba pode ter mudado com a janela minimizada
+            pararLeituraNaFrente();
+            setTimeout(() => abas.forEach(acordar), 300);
+        });
+    }
 
     barra = new WebContentsView({
         webPreferences: { preload: path.join(__dirname, "barra", "preload.js"), contextIsolation: true, sandbox: true },
@@ -1829,6 +1949,7 @@ function criarJanela() {
     unificada.setVisible(false);
     janela.contentView.addChildView(unificada);
     unificada.webContents.on("did-finish-load", () => {
+        ultimaListaEnviada = "";
         enviarListaUnificada();
         ultimaConversaEnviada = "";
         void atualizarConversaAberta();
@@ -1874,9 +1995,13 @@ let esperaParaVoltar;
 
 function voltarParaTelaUnicaSeSaiu() {
     if (!config.voltarParaTelaUnica || saindo || janela.isFocused()) return;
-    const pid = processoEmPrimeiroPlano();
-    if (!pid || pid === process.pid) return;
-    if ([...abas.values()].some((aba) => aba.encaixe?.processo?.pid === pid)) return;
+    if (NO_MAC) {
+        if (app.isActive()) return;
+    } else {
+        const pid = processoEmPrimeiroPlano();
+        if (!pid || pid === process.pid) return;
+        if ([...abas.values()].some((aba) => aba.encaixe?.processo?.pid === pid)) return;
+    }
     if (config.ativa !== CONVERSAS) mostrar(CONVERSAS, { focar: false });
     // De volta ao começo: sem texto na pesquisa e no filtro "Tudo", a lista mostra todas as conversas.
     unificada?.webContents.send("ao-comeco");
@@ -1891,7 +2016,7 @@ function criarBandeja() {
             { label: "Configurações…", click: () => (mostrarJanela(), abrirConfiguracoes()) },
             { type: "separator" },
             {
-                label: "Iniciar com o Windows",
+                label: NO_MAC ? "Iniciar com o Mac" : "Iniciar com o Windows",
                 type: "checkbox",
                 checked: app.getLoginItemSettings({ args: [ARGUMENTO_OCULTO] }).openAtLogin,
                 click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, args: [ARGUMENTO_OCULTO] }),
@@ -1911,7 +2036,8 @@ function criarBandeja() {
             { label: "Sair", click: () => app.quit() },
         ]),
     );
-    bandeja.on("click", mostrarJanela);
+    // No Mac, o clique no ícone já abre o menu; a janela volta pelo menu ou pelo Dock.
+    if (!NO_MAC) bandeja.on("click", mostrarJanela);
 }
 
 // Só a barra lateral fala com o processo principal.
@@ -2054,6 +2180,7 @@ ipcMain.on("notificacao-clicada", (evento) => {
 });
 
 app.on("second-instance", () => janela && mostrarJanela());
+app.on("activate", () => janela && mostrarJanela()); // clique no Dock do Mac
 app.on("before-quit", () => {
     saindo = true;
     ponte?.parar();
@@ -2066,6 +2193,7 @@ app.on("before-quit", () => {
 app.on("window-all-closed", () => app.quit());
 
 app.whenReady().then(() => {
+    if (!primeiraInstancia) return;
     app.setAppUserModelId("com.appmensagens.desktop");
     config = lerConfig();
     lerMensagens();
