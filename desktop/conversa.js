@@ -173,6 +173,12 @@ const LER_CONVERSAS = `(() => {
                 if (!partes.length) continue;
                 // O nome: o atributo title guarda o nome inteiro, com emoji; no texto, o emoji vira imagem.
                 const titulos = [...linha.querySelectorAll("[title]")].map((e) => limpar(e.getAttribute("title")));
+                // Contato sem foto e sem nome salvo: a letra da foto ("T") vem antes do número. A letra não tem title.
+                if (partes.length > 1 && /^\\p{Lu}{1,3}$/u.test(partes[0]) && !titulos.includes(partes[0])) {
+                    // O número pode vir com marcas invisíveis de direção num dos dois lados.
+                    const semMarcas = (t) => t.replace(/[\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069]/g, "");
+                    if (titulos.some((t) => semMarcas(t) === semMarcas(partes[1]))) partes.shift();
+                }
                 const nome = titulos.find((t) => t && t.startsWith(partes[0])) ?? partes[0];
                 let naoLidas = naoLidasNoTexto;
                 for (const el of linha.querySelectorAll("*")) {

@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { ACHAR_CONVERSA, ACHAR_PESQUISA, PRIMEIRO_RESULTADO, PONTO_DA_MENSAGEM, BOTAO_REAGIR, EMOJI_DA_REACAO, MAIS_REACOES, ROLAR_SELETOR, TOCAR_AUDIO, LER_CONVERSAS, LER_LISTA_INTEIRA, PARAR_LEITURA, LISTA_NO_TOPO, LER_CONVERSA_ABERTA, acharComEspera, pausa } = require("./conversa");
 const { Encaixe, processoEmPrimeiroPlano } = require("./encaixe");
+const { ehNumero, ligarNumeros } = require("./numeros");
 const { PonteMcp } = require("./ponte-mcp");
 const { TIPOS, naoLidasDoTitulo } = require("./servicos");
 
@@ -109,6 +110,12 @@ function lerConfig() {
             ignoradas: Array.isArray(lido.ignoradas)
                 ? lido.ignoradas.filter((c) => typeof c === "string" && c.length < 300).slice(0, 300)
                 : [],
+            // Número que o WhatsApp mostra no aviso ("conta|número") -> nome da mesma conversa na lista dele.
+            nomesDosNumeros: Object.fromEntries(
+                Object.entries(lido.nomesDosNumeros ?? {})
+                    .filter(([chave, nome]) => chave.length < 300 && typeof nome === "string" && nome && nome.length <= 200)
+                    .slice(-300),
+            ),
             // Padrão: 30 segundos sem foco para voltar à tela única. Quem tinha o 0 gravado (o antigo padrão) passa a
             // ter 30 uma vez; depois disso, a escolha da pessoa vale.
             segundosParaVoltar:
@@ -127,6 +134,7 @@ function lerConfig() {
             mcp: true,
             importantes: [],
             ignoradas: [],
+            nomesDosNumeros: {},
             segundosParaVoltar: 30,
         };
     }
@@ -278,6 +286,8 @@ function lerMensagens() {
                   // Até a 0.21.0, a foto ainda sem carregar fazia as iniciais dela ("MD") virarem o nome da conversa,
                   // e o nome de verdade virar a prévia.
                   .filter((m) => !(!m.ref && /^\p{Lu}{1,3}$/u.test(m.titulo ?? "") && iniciaisDoNome(m.corpo).startsWith(m.titulo)))
+                  // Até a 0.22.4, o mesmo com a letra da foto de quem não tem nome salvo ("T") e o número.
+                  .filter((m) => !(!m.ref && /^\p{Lu}{1,3}$/u.test(m.titulo ?? "") && ehNumero(m.corpo)))
                   .map((m) => ({ ...m, lida: typeof m.lida === "boolean" ? m.lida : m.quando <= vistasAte }))
             : [];
     } catch {
@@ -296,8 +306,46 @@ function salvarMensagens() {
 
 const textoLimitado = (valor, limite) => (typeof valor === "string" ? valor.slice(0, limite) : "");
 
+/** O nome da conversa na lista do serviço, quando o aviso traz só o número dela. */
+function nomeNaLista(aba, titulo) {
+    if (aba.conta.tipo !== "whatsapp" || !ehNumero(titulo)) return titulo;
+    const nome = config.nomesDosNumeros[chaveDaConversa(aba.conta.id, titulo)];
+    // Contato renomeado ou apagado no WhatsApp: o nome de antes não vale mais.
+    const naLista = (n) => (aba.conversas ?? []).some((c) => normalizar(c.nome) === normalizar(n));
+    return nome && naLista(nome) && !naLista(titulo) ? nome : titulo;
+}
+
+/** Junta à conversa da lista os avisos que chegaram só com o número dela. Devolve true se juntou algum. */
+function juntarNumeros(aba) {
+    if (aba.conta.tipo !== "whatsapp") return false;
+    const daConta = mensagens.filter((m) => m.conta === aba.conta.id);
+    if (!daConta.some((m) => m.ref && ehNumero(m.titulo))) return false;
+    let aprendeu = false;
+    for (const [numero, nome] of ligarNumeros(daConta, (aba.conversas ?? []).map((c) => c.nome))) {
+        const chave = chaveDaConversa(aba.conta.id, numero);
+        if (config.nomesDosNumeros[chave] === nome) continue;
+        config.nomesDosNumeros[chave] = nome;
+        aprendeu = true;
+    }
+    let juntou = false;
+    for (const m of daConta) {
+        const nome = nomeNaLista(aba, m.titulo);
+        if (nome === m.titulo) continue;
+        const [de, para] = [m.titulo, nome].map((n) => chaveDaConversa(aba.conta.id, n));
+        for (const lista of ["importantes", "ignoradas"]) {
+            if (!config[lista].includes(de)) continue;
+            config[lista] = [...new Set(config[lista].map((c) => (c === de ? para : c)))];
+            aprendeu = true;
+        }
+        m.titulo = nome;
+        juntou = true;
+    }
+    if (aprendeu) salvarConfig();
+    return juntou;
+}
+
 function receberNotificacao(aba, dados) {
-    const titulo = textoLimitado(dados?.titulo, 200);
+    const titulo = nomeNaLista(aba, textoLimitado(dados?.titulo, 200));
     const corpo = textoLimitado(dados?.corpo, 2000);
     if (!titulo && !corpo) return;
     const icone = textoLimitado(dados?.icone, 100_000);
@@ -360,7 +408,7 @@ function sincronizarComLista(aba, leitura) {
     aba.leitura = { quando: Date.now(), conversas: conversas.length, comNaoLidas: conversas.filter((c) => c.naoLidas).length };
     guardarListaDaTelaUnica(aba, conversas, leitura.inteira === true);
     const limite = Date.now() - CARENCIA;
-    let mudou = false;
+    let mudou = juntarNumeros(aba);
     const porConversa = Map.groupBy(mensagens.filter((m) => m.conta === aba.conta.id), (m) => normalizar(m.titulo));
     for (const { nome, previa, naoLidas, silenciada } of conversas) {
         if (!nome) continue;
@@ -394,6 +442,7 @@ function sincronizarComLista(aba, leitura) {
         porConversa.set(normalizar(nome), [...daConversa, nova]);
         mudou = true;
     }
+    if (mudou) juntarNumeros(aba); // a conversa que acabou de entrar pode ser a de um aviso só com o número
     if (!mudou) return;
     if (mensagens.length > MAXIMO_MENSAGENS) mensagens = mensagens.slice(-MAXIMO_MENSAGENS);
     salvarMensagens();
