@@ -71,6 +71,8 @@ class CanalCdp {
         this.proximoId = 0;
         this.pendentes = new Map();
         this.paginas = new Set();
+        this.levados = new Set(); // janelas novas já entregues ao navegador padrão ou trazidas para a tela
+        this.pedidos = new Map(); // endereço clicado que abriu cada janela nova
         this.recebido = "";
         this.escrita.on("error", () => {});
         processo.stdio[4].on("error", () => {});
@@ -96,7 +98,7 @@ class CanalCdp {
     /**
      * Link aberto em janela nova (target=_blank, window.open): fecha a janela do navegador encaixado e entrega o
      * endereço a aoAbrirLink, que abre no navegador padrão do Windows. A primeira página é a do serviço; páginas
-     * do próprio serviço e o login do Google continuam onde estão.
+     * do próprio serviço e o login do Google continuam no navegador encaixado, em janela trazida para a tela.
      */
     vigiarJanela(info) {
         if (info.type !== "page") return;
@@ -109,15 +111,29 @@ class CanalCdp {
             return;
         }
         if (endereco.protocol !== "https:" && endereco.protocol !== "http:") return;
-        if (this.opcoes.origens.some((origem) => endereco.origin === origem)) return;
+        if (this.opcoes.origens.some((origem) => endereco.origin === origem)) return this.trazerParaTela(info.targetId);
         // O login do Google fica no navegador encaixado. As chamadas (Google Meet) vão para o navegador padrão,
         // como os links: lá a pergunta de microfone e câmera aparece e a chamada ganha janela própria.
-        if (endereco.hostname === "accounts.google.com") return;
-        this.levados ??= new Set();
+        // Um link que só passou pelo login a caminho de outro site também vai, com o endereço que foi clicado.
+        let url = info.url;
+        if (endereco.hostname === "accounts.google.com") {
+            const pedido = this.pedidos.get(info.targetId);
+            if (!pedido || new URL(pedido).hostname === "accounts.google.com") return this.trazerParaTela(info.targetId);
+            url = pedido;
+        }
         if (this.levados.has(info.targetId)) return;
         this.levados.add(info.targetId);
         void this.enviar("Target.closeTarget", { targetId: info.targetId }).catch(() => {});
-        this.opcoes.aoAbrirLink?.(info.url);
+        this.opcoes.aoAbrirLink?.(url);
+    }
+
+    /** O navegador encaixado nasce fora da tela, e as janelas novas dele também: esta precisa aparecer. */
+    async trazerParaTela(targetId) {
+        if (this.levados.has(targetId)) return;
+        this.levados.add(targetId);
+        const { windowId } = await this.enviar("Browser.getWindowForTarget", { targetId });
+        await this.enviar("Browser.setWindowBounds", { windowId, bounds: { left: 120, top: 80, width: 1000, height: 720 } });
+        await this.enviar("Target.activateTarget", { targetId });
     }
 
     enviar(method, params = {}, sessionId) {
@@ -173,6 +189,12 @@ class CanalCdp {
     }
 
     async evento({ method, params, sessionId }) {
+        // Chega antes da janela que ele anuncia.
+        if (method === "Page.windowOpen") return void (this.ultimoPedido = params.url);
+        if (method === "Target.targetCreated" && params.targetInfo.type === "page" && this.principal && this.ultimoPedido) {
+            if (/^https?:/.test(this.ultimoPedido)) this.pedidos.set(params.targetInfo.targetId, this.ultimoPedido);
+            this.ultimoPedido = "";
+        }
         if (method === "Target.targetCreated" || method === "Target.targetInfoChanged") return this.vigiarJanela(params.targetInfo);
         if (method === "Target.attachedToTarget") return this.preparar(params);
         if (method === "Target.detachedFromTarget") return void this.paginas.delete(params.sessionId);
@@ -191,33 +213,38 @@ class CanalCdp {
     /** Cada página, quadro e service worker do navegador: põe o copiador antes de os scripts dele rodarem. */
     async preparar({ sessionId, targetInfo, waitingForDebugger }) {
         const s = sessionId;
-        try {
-            if (targetInfo.type === "tab") {
-                // Nas versões novas, cada aba é um alvo acima da página: é preciso descer até ela.
-                await this.enviar("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, s);
-            } else if (targetInfo.type === "page" || targetInfo.type === "iframe") {
-                if (targetInfo.type === "page") {
-                    this.paginas.add(s);
-                    (this.sessaoDe ??= new Map()).set(targetInfo.targetId, s);
-                    this.manterNoServico(targetInfo);
-                }
-                await this.enviar("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, s);
-                // O binding só aparece nos contextos com o domínio Runtime ligado.
-                await this.enviar("Runtime.enable", {}, s);
-                await this.enviar("Runtime.addBinding", { name: BINDING }, s);
-                await this.enviar("Page.enable", {}, s);
-                await this.enviar("Page.addScriptToEvaluateOnNewDocument", { source: this.copiador, runImmediately: true }, s);
-            } else if (
-                (targetInfo.type === "service_worker" || targetInfo.type === "worker") &&
-                this.opcoes.origens.some((origem) => targetInfo.url.startsWith(origem + "/"))
-            ) {
+        // Sem esperar as respostas: numa janela aberta por link, o navegador só responde depois de liberada, e esperar
+        // antes de liberar deixava a janela parada, "Sem título", fora da tela. A ordem de envio é respeitada.
+        const mandar = (metodo, parametros = {}) => void this.enviar(metodo, parametros, s).catch(() => {});
+        if (targetInfo.type === "tab") {
+            // Nas versões novas, cada aba é um alvo acima da página: é preciso descer até ela.
+            mandar("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+        } else if (targetInfo.type === "page" || targetInfo.type === "iframe") {
+            if (targetInfo.type === "page") {
+                this.paginas.add(s);
+                (this.sessaoDe ??= new Map()).set(targetInfo.targetId, s);
+                this.manterNoServico(targetInfo);
+            }
+            mandar("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+            // O binding só aparece nos contextos com o domínio Runtime ligado.
+            mandar("Runtime.enable");
+            mandar("Runtime.addBinding", { name: BINDING });
+            mandar("Page.enable");
+            mandar("Page.addScriptToEvaluateOnNewDocument", { source: this.copiador, runImmediately: true });
+        } else if (
+            (targetInfo.type === "service_worker" || targetInfo.type === "worker") &&
+            this.opcoes.origens.some((origem) => targetInfo.url.startsWith(origem + "/"))
+        ) {
+            // Aqui se espera: liberar o service worker junto com estes comandos derrubava a página inteira.
+            try {
                 await this.enviar("Runtime.enable", {}, s);
                 await this.enviar("Runtime.addBinding", { name: BINDING }, s);
                 await this.enviar("Runtime.evaluate", { expression: this.copiador }, s);
+            } catch {
+                // sem o copiador, o service worker segue funcionando
             }
-        } finally {
-            if (waitingForDebugger) await this.enviar("Runtime.runIfWaitingForDebugger", {}, s).catch(() => {});
         }
+        if (waitingForDebugger) mandar("Runtime.runIfWaitingForDebugger");
     }
 
     /** Clica no nome do contato na lista de conversas de uma das páginas abertas. Diz se achou. */
